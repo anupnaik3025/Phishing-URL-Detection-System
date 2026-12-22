@@ -28,30 +28,30 @@ class UrlAnalyzerTests(unittest.TestCase):
         bundle = DummyBundle.build(0.05)
         bad_port = analyze_url("https://example.com:99999/test", bundle)
         self.assertFalse(bad_port["is_valid"])
-        self.assertTrue(any(f["category"] == "Invalid Port" for f in bad_port["findings"]))
+        self.assertTrue(any("Port" in f["category"] for f in bad_port["findings"]))
 
         bad_ip = analyze_url("http://999.999.1.1/login", bundle)
         self.assertFalse(bad_ip["is_valid"])
-        self.assertTrue(any(f["category"] == "Invalid IP Address" for f in bad_ip["findings"]))
+        self.assertTrue(any("IP Number" in f["category"] for f in bad_ip["findings"]))
 
         xss = analyze_url("javascript:alert(1)", bundle)
         self.assertFalse(xss["is_valid"])
         self.assertEqual(xss["risk_level"], "critical")
-        self.assertTrue(any(f["category"] == "Dangerous URI Scheme" for f in xss["findings"]))
+        self.assertTrue(any("Hacker Link" in f["category"] for f in xss["findings"]))
 
     def test_detects_typosquatting_homograph_and_payloads(self):
         bundle = DummyBundle.build(0.10)
         typo = analyze_url("https://arnazon.com/login", bundle)
         self.assertTrue(typo["is_phishing"])
-        self.assertTrue(any("Typosquatting" in f["category"] or "Lookalike" in f["category"] for f in typo["findings"]))
+        self.assertTrue(any("Lookalike" in f["category"] or "Typosquatting" in f["category"] for f in typo["findings"]))
 
         homograph = analyze_url("https://аpple.com/signin", bundle)
         self.assertTrue(homograph["is_phishing"])
-        self.assertTrue(any(f["category"] == "Homograph Spoofing" for f in homograph["findings"]))
+        self.assertTrue(any("Lookalike Letters" in f["category"] for f in homograph["findings"]))
 
         payload = analyze_url("https://example.org/files/update.exe", bundle)
         self.assertTrue(payload["is_phishing"])
-        self.assertTrue(any(f["category"] == "Executable Payload" for f in payload["findings"]))
+        self.assertTrue(any("Malware" in f["category"] for f in payload["findings"]))
 
     def test_detects_threat_intel_matches_even_with_low_ml_prob(self):
         bundle = DummyBundle.build(0.02)

@@ -74,22 +74,22 @@ def _check_typosquatting(host_no_www: str, trusted_domains: set[str], top_brand_
         if folded_label == brand and dom_label != brand:
             return LinkFinding(
                 severity="high",
-                category="Fake / Lookalike Domain",
-                message=f"Domain label '{dom_label}' visually mimics '{brand}' (homoglyph/leetspeak substitution).",
+                category="Fake Brand Lookalike",
+                message=f"The name '{dom_label}' looks almost identical to the real brand '{brand}' (by swapping lookalike letters such as 'rn' for 'm' or '1' for 'l').",
             )
         if len(brand) >= 5 and _damerau_levenshtein(folded_label, brand) == 1:
             return LinkFinding(
                 severity="high",
-                category="Typosquatting",
-                message=f"Domain '{reg_domain}' is 1 character edit away from official brand '{brand}'.",
+                category="Misspelled Brand Name (Typosquatting)",
+                message=f"'{reg_domain}' is spelled 1 letter off from the real brand '{brand}' — a common scam trick to fool visitors.",
             )
 
     targeted_brand = find_brand_impersonation(host_no_www)
     if targeted_brand:
         return LinkFinding(
             severity="high",
-            category="Brand Impersonation",
-            message=f"Host '{host_no_www}' references or mimics official brand '{targeted_brand}' without owning its official domain.",
+            category="Fake Brand Usage",
+            message=f"The website '{host_no_www}' uses the well-known name '{targeted_brand}' inside a domain not owned by {targeted_brand}.",
         )
 
     # Check against high-rank Tranco domain labels (length >= 6 to avoid coincidental short-word collisions).
@@ -101,8 +101,8 @@ def _check_typosquatting(host_no_www: str, trusted_domains: set[str], top_brand_
             if folded_label == known_label or _damerau_levenshtein(folded_label, known_label) == 1:
                 return LinkFinding(
                     severity="high",
-                    category="Typosquatting",
-                    message=f"Domain '{reg_domain}' closely mimics top trusted domain '{known_domain}'.",
+                    category="Misspelled Website Name (Typosquatting)",
+                    message=f"'{reg_domain}' looks almost identical to the trusted website '{known_domain}'.",
                 )
     return None
 
@@ -118,39 +118,39 @@ def _check_syntax_and_errors(raw_url: str, info: dict) -> tuple[list[LinkFinding
     netloc = info["netloc"]
 
     if any(ch in original for ch in ZERO_WIDTH_CHARS):
-        findings.append(LinkFinding("critical", "Hidden Characters", "URL contains invisible zero-width Unicode characters used to obfuscate links."))
+        findings.append(LinkFinding("critical", "Hidden Invisible Characters", "This link contains invisible characters designed to hide its true destination."))
         fatal_syntax_error = True
 
     if any(ch.isspace() or ord(ch) < 32 for ch in original):
-        findings.append(LinkFinding("high", "Syntax Error", "URL contains spaces or control characters, which makes it malformed."))
+        findings.append(LinkFinding("high", "Spaces or Broken Text", "Website links cannot contain spaces or line breaks, so this link is broken."))
         fatal_syntax_error = True
 
     if scheme in DANGEROUS_SCHEMES:
-        findings.append(LinkFinding("critical", "Dangerous URI Scheme", f"'{scheme}:' is a non-HTTP executable/data URI scheme commonly used in XSS and hacker payloads."))
+        findings.append(LinkFinding("critical", "Dangerous Hacker Link Type", f"'{scheme}:' is not a normal website link — hackers use it to run hidden code or steal browser data."))
         fatal_syntax_error = True
         return findings, fatal_syntax_error
 
     if scheme not in ("http", "https"):
-        findings.append(LinkFinding("high", "Unsupported Scheme", f"Scheme '{scheme}://' is not a standard web protocol (expected http:// or https://)."))
+        findings.append(LinkFinding("high", "Wrong Website Prefix", f"Links should start with 'https://' or 'http://', not '{scheme}://'."))
         fatal_syntax_error = True
 
     if "://" in original and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", original):
-        findings.append(LinkFinding("high", "Malformed Scheme", "URL protocol prefix has invalid syntax (for example, 'htp://' or missing slashes)."))
+        findings.append(LinkFinding("high", "Broken Prefix Format", "The start of the link has a typo (like 'htp://' or missing '//')."))
         fatal_syntax_error = True
 
     if re.search(r"%(?![0-9a-fA-F]{2})", original):
-        findings.append(LinkFinding("medium", "Encoding Error", "Contains malformed percent-encoding ('%' not followed by two hex digits)."))
+        findings.append(LinkFinding("medium", "Broken Web Characters", "Contains incomplete '%' characters, which usually means the link was cut off or copied wrongly."))
 
     if info["port_error"]:
-        findings.append(LinkFinding("high", "Invalid Port", "URL specifies a malformed or out-of-range port number (valid ports are 1–65535)."))
+        findings.append(LinkFinding("high", "Wrong Port Number", "The port number after ':' is invalid. Valid port numbers must be between 1 and 65535."))
         fatal_syntax_error = True
 
     if info["parse_error"]:
-        findings.append(LinkFinding("high", "Malformed Authority", "Could not parse the hostname/authority section cleanly."))
+        findings.append(LinkFinding("high", "Broken Website Address", "The website address format could not be read properly because of invalid characters."))
         fatal_syntax_error = True
 
     if not host and not fatal_syntax_error:
-        findings.append(LinkFinding("high", "Missing Host", "URL does not contain a valid hostname or IP address."))
+        findings.append(LinkFinding("high", "Missing Website Name", "No website name or server number was found in this link."))
         fatal_syntax_error = True
 
     if host:
@@ -164,34 +164,34 @@ def _check_syntax_and_errors(raw_url: str, info: dict) -> tuple[list[LinkFinding
         if not is_ip:
             # Detect broken dotted-quad IPs like 999.999.1.1
             if re.fullmatch(r"\d+(?:\.\d+){1,3}", host):
-                findings.append(LinkFinding("high", "Invalid IP Address", f"'{host}' looks like an IPv4 address but has invalid octet values."))
+                findings.append(LinkFinding("high", "Wrong IP Number", f"'{host}' looks like a numeric server address, but the numbers are invalid (each must be 0–255)."))
                 fatal_syntax_error = True
             elif ".." in host or host.startswith(".") or host.endswith("."):
-                findings.append(LinkFinding("high", "Malformed Hostname", f"Hostname '{host}' contains empty labels or trailing/consecutive dots."))
+                findings.append(LinkFinding("high", "Extra Dots in Website Name", f"'{host}' has extra or misplaced dots ('..'), so this link will not work."))
                 fatal_syntax_error = True
             else:
                 labels = host.split(".")
                 if len(labels) == 1 and host != "localhost":
-                    findings.append(LinkFinding("medium", "Missing TLD", f"Host '{host}' has no top-level domain (like .com or .org)."))
+                    findings.append(LinkFinding("medium", "Incomplete Website Name", f"'{host}' is missing an ending like '.com', '.org', or '.in'."))
                     fatal_syntax_error = True
                 elif any(ord(ch) > 127 for ch in host):
                     ascii_folded = host.translate(CONFUSABLE_CHARS)
-                    findings.append(LinkFinding("critical", "Homograph Spoofing", f"Host contains non-ASCII/confusable Unicode characters (looks like '{ascii_folded}')."))
+                    findings.append(LinkFinding("critical", "Fake Lookalike Letters", f"This address uses foreign lookalike letters disguised to look like '{ascii_folded}'."))
                 else:
                     for lbl in labels:
                         if not VALID_HOST_LABEL_RE.match(lbl):
-                            findings.append(LinkFinding("high", "Invalid Domain Label", f"Domain label '{lbl}' violates DNS hostname syntax."))
+                            findings.append(LinkFinding("high", "Invalid Characters in Name", f"'{lbl}' contains symbols or hyphens in places not allowed in real website names."))
                             fatal_syntax_error = True
                             break
                     if not fatal_syntax_error and len(labels[-1]) < 2:
-                        findings.append(LinkFinding("high", "Invalid TLD", f"Top-level domain '.{labels[-1]}' is too short to be valid."))
+                        findings.append(LinkFinding("high", "Broken Website Ending", f"The ending '.{labels[-1]}' is too short to be a real website address."))
                         fatal_syntax_error = True
 
     if info["scheme_omitted"] and not fatal_syntax_error:
-        findings.append(LinkFinding("info", "Normalized Scheme", f"No scheme provided; normalized '{host_no_www or host}' as HTTPS for inspection."))
+        findings.append(LinkFinding("info", "Added HTTPS Automatically", f"You didn't include 'https://', so we checked '{host_no_www or host}' as a standard secure link."))
 
     if "@" in netloc:
-        findings.append(LinkFinding("critical", "Authority @ Trick", "Contains '@' inside the authority section; browsers ignore text before '@' and connect to the trailing host."))
+        findings.append(LinkFinding("critical", "Hidden Redirect Trick ('@')", "Contains '@' inside the website name. Browsers ignore everything before '@' and actually open the site after it."))
 
     return findings, fatal_syntax_error
 
@@ -224,10 +224,10 @@ def _collect_threat_signals(
     canonical_check = f"{scheme}://{host_no_www}{path}" + (f"?{query}" if query else "")
     if original.rstrip("/") in openphish_urls or canonical_check.rstrip("/") in openphish_urls:
         threat_feed_hit = True
-        findings.append(LinkFinding("critical", "Active Phishing Feed", "Exact URL matched the OpenPhish active phishing intelligence feed."))
+        findings.append(LinkFinding("critical", "Known Active Scam Link", "This exact link was reported in the OpenPhish live scam database."))
     elif host_no_www in threat_domains or reg_domain in threat_domains:
         threat_feed_hit = True
-        findings.append(LinkFinding("critical", "Blocklisted Phishing Domain", f"Domain '{reg_domain}' appears in the PhishingArmy / OpenPhish phishing intelligence feed."))
+        findings.append(LinkFinding("critical", "Known Scam Website (Blocklisted)", f"The website '{reg_domain}' is listed in public cyber-security scam blocklists (PhishingArmy / OpenPhish)."))
 
     trusted_hit = (host_no_www in trusted_domains or reg_domain in trusted_domains) and not threat_feed_hit
     is_official_brand = any(is_official_brand_host(host_no_www, doms) for doms in OFFICIAL_BRAND_DOMAINS.values())
@@ -239,52 +239,52 @@ def _collect_threat_signals(
 
     # 3. Punycode IDN spoofing
     if features["has_punycode"]:
-        findings.append(LinkFinding("high", "Punycode Domain", "Hostname uses Punycode ('xn--'), a common technique for internationalized homograph spoofing."))
+        findings.append(LinkFinding("high", "Hidden Foreign Letters (Punycode)", "Starts with 'xn--', a trick used to disguise foreign lookalike characters as normal website letters."))
 
     # 4. Hacker / exploit / payload indicators
     if features["has_injection_pattern"]:
-        findings.append(LinkFinding("critical", "Exploit / Injection Pattern", "URL contains web-exploit or injection signatures (e.g., XSS, SQL injection, path traversal, or null byte)."))
+        findings.append(LinkFinding("critical", "Hacker Attack Code Detected", "Contains code snippets (like '<script>' or database commands) used to attack websites or steal data."))
 
     if features["has_payload_extension"]:
-        findings.append(LinkFinding("high", "Executable Payload", "URL points directly to an executable or script payload extension (.exe, .apk, .ps1, .bat, etc.)."))
+        findings.append(LinkFinding("high", "Downloadable Program / Malware Risk", "Links directly to an installable program or script file (.exe, .apk, .ps1, etc.) that could harm your device."))
 
     if features["has_ip_host"]:
-        findings.append(LinkFinding("high", "Raw IP Host", f"Uses raw IP address '{host}' instead of a registered domain name."))
+        findings.append(LinkFinding("high", "Number-Only Server Address", f"Uses raw numbers ('{host}') instead of a real company website name, which scammers often use to hide."))
 
     if info["port"] and info["port"] not in (80, 443):
-        findings.append(LinkFinding("medium", "Non-Standard Port", f"Connects over unusual port :{info['port']} instead of standard HTTP/HTTPS ports."))
+        findings.append(LinkFinding("medium", "Unusual Connection Port", f"Connects through unusual port :{info['port']} instead of normal web ports."))
 
     if features["has_double_slash_in_path"]:
-        findings.append(LinkFinding("medium", "Path Redirect Trick", "Contains '//' inside the URL path, sometimes used to disguise open redirects."))
+        findings.append(LinkFinding("medium", "Suspicious Redirect Pattern", "Contains '//' inside the page path, sometimes used to secretly forward you elsewhere."))
 
     if features["has_embedded_url_in_query"]:
-        findings.append(LinkFinding("medium", "Embedded Redirect URL", "Query parameters contain another nested HTTP/HTTPS URL (potential open redirect)."))
+        findings.append(LinkFinding("medium", "Hidden Link Inside Link", "Contains a second website address tucked inside the link, which can redirect you to an unsafe page."))
 
     if features["uses_shortener"]:
-        findings.append(LinkFinding("medium", "URL Shortener", f"Uses URL shortener '{host_no_www}', which conceals the final destination."))
+        findings.append(LinkFinding("medium", "Shortened Link (Hides Destination)", f"Uses '{host_no_www}' to shorten and hide the real website it sends you to."))
 
     if features["has_suspicious_tld"] and not trusted_hit:
-        findings.append(LinkFinding("medium", "High-Abuse TLD", f"Uses '.{tld}', a top-level domain frequently abused in phishing campaigns."))
+        findings.append(LinkFinding("medium", "Risky Website Ending", f"Ends in '.{tld}', a website ending very frequently used by scam and spam sites."))
 
     if scheme == "http" and not info["scheme_omitted"]:
         sev = "high" if features["suspicious_keyword_count"] > 0 else "medium"
-        findings.append(LinkFinding(sev, "Unencrypted HTTP", "Uses unencrypted HTTP instead of HTTPS; credentials or data sent here are not encrypted."))
+        findings.append(LinkFinding(sev, "Not Encrypted (HTTP)", "Uses older 'http://' instead of secure 'https://'. Never enter passwords or card details on unencrypted sites."))
 
     matched_words = [w for w in SUSPICIOUS_WORDS if w in (host_no_www + path + "?" + query).lower()]
     if matched_words and not is_official_brand and (features["host_suspicious_keywords"] > 0 or len(matched_words) >= 2 or scheme != "https"):
-        findings.append(LinkFinding("medium", "Phishing Keywords", f"Contains sensitive/urgency terms commonly targeted in phishing: {', '.join(matched_words[:5])}."))
+        findings.append(LinkFinding("medium", "Urgent / Account Words", f"Uses common scam-bait words ({', '.join(matched_words[:5])}) to pressure users into logging in or verifying details."))
 
     if features["host_digit_letter_mix"] and not trusted_hit:
-        findings.append(LinkFinding("medium", "Mixed Digits in Domain", "Domain mixes letters and digits inside the same label, which can indicate obfuscation or typosquatting."))
+        findings.append(LinkFinding("medium", "Numbers Mixed Into Website Name", "Mixes numbers and letters together in the website name (common in fake lookalike domains)."))
 
     if features["has_percent_encoding"] and original.count("%") >= 2:
-        findings.append(LinkFinding("medium", "Encoded Obfuscation", "Uses multiple percent-encoded characters that may obscure the real destination path."))
+        findings.append(LinkFinding("medium", "Hidden Encoded Text", "Uses '%' character codes to hide parts of the link text."))
 
     if features["has_free_hosting"] and (features["suspicious_keyword_count"] > 0 or features["has_brand_impersonation"]):
-        findings.append(LinkFinding("medium", "Abused Cloud / Free Host", "Combines free hosting/serverless domain with sensitive phishing or brand terms."))
+        findings.append(LinkFinding("medium", "Free Hosting + Sensitive Words", "Combines a free cloud/hosting domain with login or brand-related words."))
 
     if trusted_hit and not any(f.severity in ("critical", "high") for f in findings):
-        findings.append(LinkFinding("info", "Trusted Domain Rank", f"Domain '{reg_domain}' appears in the Tranco top legitimate websites index."))
+        findings.append(LinkFinding("info", "Well-Known Website", f"'{reg_domain}' is listed among the world's top popular websites."))
 
     return findings, threat_feed_hit, trusted_hit
 
@@ -300,18 +300,21 @@ def analyze_url(raw_url: str, bundle: dict | None) -> dict:
     subdomains = ".".join(host_parts[:-2]) if len(host_parts) > 2 else "None"
 
     parsed_summary = {
-        "scheme": info["scheme"].upper() if info["scheme"] else "Unknown",
-        "host": info["host"] or "Invalid / Missing",
-        "registrable_domain": reg_domain or "Invalid / Missing",
-        "subdomains": subdomains,
-        "path": info["path"] or "/",
+        "scheme": (
+            "HTTPS (Encrypted)" if info["scheme"] == "https"
+            else ("HTTP (Not Encrypted)" if info["scheme"] == "http" else (info["scheme"].upper() if info["scheme"] else "Unknown"))
+        ),
+        "host": info["host"] or "Missing or Broken",
+        "registrable_domain": reg_domain or "Missing or Broken",
+        "subdomains": subdomains if subdomains != "None" else "None (Main site)",
+        "path": info["path"] or "/ (Home page)",
         "query": info["query"] or "None",
     }
 
     if fatal_syntax_error:
         has_critical = any(f.severity == "critical" for f in syntax_findings)
         return {
-            "label": "Dangerous / Malformed Link" if has_critical else "Malformed / Invalid Link",
+            "label": "Dangerous / Broken Link" if has_critical else "Broken or Invalid Link",
             "risk_level": "critical" if has_critical else "invalid",
             "risk_score": 99 if has_critical else 85,
             "is_phishing": True,
@@ -344,15 +347,15 @@ def analyze_url(raw_url: str, bundle: dict | None) -> dict:
         risk_score = max(risk_score, 78)
 
     if threat_feed_hit or has_critical or risk_score >= 60:
-        label = "Potentially Phishing"
+        label = "Unsafe — Likely Scam or Phishing Link"
         risk_level = "danger"
         is_phishing = True
     elif has_high or risk_score >= 42 or sum(f.severity == "medium" for f in all_findings) >= 2:
-        label = "Suspicious / Caution"
+        label = "Suspicious — Double Check Before Clicking"
         risk_level = "caution"
         is_phishing = True
     else:
-        label = "Likely Legitimate"
+        label = "Looks Safe (Likely Legitimate)"
         risk_level = "safe"
         is_phishing = False
 
@@ -360,8 +363,8 @@ def analyze_url(raw_url: str, bundle: dict | None) -> dict:
         all_findings.append(
             LinkFinding(
                 "info",
-                "Clean Structural Check",
-                "No syntax errors, homograph spoofing, typosquatting, hacker payloads, or phishing blocklist matches detected.",
+                "No Problems Found",
+                "We checked for spelling mistakes, fake lookalike names, hacker code, and scam lists — nothing suspicious was found.",
             )
         )
 

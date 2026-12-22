@@ -10,7 +10,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const fxBtn = document.querySelector("#fx-toggle");
   const updateFxLabel = () => {
     if (!fxBtn) return;
-    fxBtn.textContent = root.getAttribute("data-fx") === "off" ? "FX: OFF" : "FX: ON";
+    fxBtn.textContent = root.getAttribute("data-fx") === "off" ? "Effects: Off" : "Effects: On";
   };
   updateFxLabel();
 
@@ -98,11 +98,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
     form.addEventListener("submit", () => {
       if (traceEl) {
-        traceEl.textContent = "[SCANNING] Parsing URI -> Homographs -> 149K Blocklist -> ML Inference...";
+        traceEl.textContent = "Checking link spelling, fake lookalikes, scam lists, and AI risk score...";
       }
       if (submitBtn && !submitBtn.disabled) {
         const label = submitBtn.querySelector("span");
-        if (label) label.textContent = "SCANNING...";
+        if (label) label.textContent = "Checking...";
       }
     });
   }
@@ -128,12 +128,12 @@ document.addEventListener("DOMContentLoaded", () => {
     copyBtn.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(jsonEl.textContent.trim());
-        copyBtn.textContent = "COPIED";
+        copyBtn.textContent = "Copied!";
         setTimeout(() => {
-          copyBtn.textContent = "COPY_JSON";
+          copyBtn.textContent = "Copy Report";
         }, 1600);
       } catch {
-        copyBtn.textContent = "NO_CLIPBOARD";
+        copyBtn.textContent = "Unavailable";
       }
     });
   }
