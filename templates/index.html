@@ -3,93 +3,218 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Educational phishing URL detection using machine learning.">
+  <meta name="description" content="PhishGuard — Offline URL threat intelligence, link-error diagnostics, and ML phishing detection.">
   <title>PhishGuard — URL Risk Checker</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <div class="cyber-grid" aria-hidden="true"></div>
+  <div class="ambient ambient-one" aria-hidden="true"></div>
+  <div class="ambient ambient-two" aria-hidden="true"></div>
+
   <header class="topbar">
-    <a class="brand" href="/"><span class="brand-mark">P</span> phish<span>guard</span></a>
-    <span class="status"><i></i> ML URL ANALYSIS</span>
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </span>
+        <span class="brand-text">phish<span>guard</span></span>
+      </a>
+      <div class="topbar-right">
+        <span class="status-pill {% if model_ready %}is-online{% else %}is-offline{% endif %}">
+          <i></i>
+          {% if model_ready %}ENGINE ACTIVE · {{ stats.model_name|upper }}{% else %}MODEL NOT LOADED{% endif %}
+        </span>
+        <button type="button" id="theme-toggle" class="theme-btn" aria-label="Toggle color theme" title="Switch light / dark theme">
+          <span class="theme-icon-dark">☀</span>
+          <span class="theme-icon-light">☾</span>
+        </button>
+      </div>
+    </div>
   </header>
 
   <main class="shell">
     <section class="hero">
-      <div class="eyebrow"><span></span> CYBERSECURITY · MACHINE LEARNING</div>
-      <h1>Know before<br>you <em>click.</em></h1>
-      <p class="intro">Check a web address for suspicious URL patterns with a machine-learning classifier trained on a public phishing dataset.</p>
+      <div class="eyebrow"><span></span> THREAT INTELLIGENCE · LINK DIAGNOSTICS · ML</div>
+      <h1>Inspect every link<br>before it <em>strikes.</em></h1>
+      <p class="intro">Analyze any URL offline for phishing patterns, typosquatted lookalike domains, homograph tricks, hacker payloads, and malformed link errors.</p>
+
+      <div class="telemetry-strip">
+        <div class="tele-card">
+          <span class="tele-label">ML CLASSIFIER</span>
+          <strong class="tele-value">{{ stats.model_name }}</strong>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">TEST ACCURACY</span>
+          <strong class="tele-value">{% if stats.accuracy_pct is not none %}{{ stats.accuracy_pct }}%{% else %}—{% endif %}</strong>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">PHISHING INTEL</span>
+          <strong class="tele-value">{{ "{:,}".format(stats.threat_domains) }}</strong>
+        </div>
+        <div class="tele-card">
+          <span class="tele-label">TRUSTED INDEX</span>
+          <strong class="tele-value">{{ "{:,}".format(stats.trusted_domains) }}</strong>
+        </div>
+      </div>
     </section>
 
     <section class="checker panel">
       <div class="panel-heading">
-        <div><span class="step">01 / URL SCAN</span><h2>Inspect a link</h2></div>
-        <div class="shield">◇</div>
+        <div>
+          <span class="step">01 // REAL-TIME URL INSPECTOR</span>
+          <h2>Scan &amp; diagnose a link</h2>
+        </div>
+        <div class="privacy-chip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+            <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          OFFLINE · ZERO LIVE FETCHES
+        </div>
       </div>
-      <form method="POST" action="/">
-        <label for="url">Website URL</label>
-        <div class="input-wrap"><span>↗</span><input id="url" name="url" type="text" placeholder="https://example.com/login" value="{{ submitted }}" maxlength="2048" required autocomplete="url"></div>
-        <button type="submit" {% if not model_ready %}disabled{% endif %}>Analyze URL <b>→</b></button>
+
+      <form method="POST" action="/" id="scan-form">
+        <label for="url">Target Website URL or Raw Link</label>
+        <div class="scan-bar">
+          <div class="input-wrap">
+            <span class="input-prefix">URL</span>
+            <input id="url" name="url" type="text" placeholder="https://example.com/login or paste any suspicious link..." value="{{ submitted }}" maxlength="2048" required autocomplete="url" spellcheck="false">
+            <button type="button" id="clear-url" class="clear-btn" aria-label="Clear URL input" title="Clear input">✕</button>
+          </div>
+          <button type="submit" id="submit-btn" class="analyze-btn" {% if not model_ready %}disabled{% endif %}>
+            <span>Analyze URL</span>
+            <b>→</b>
+          </button>
+        </div>
+
+        <div class="quick-samples">
+          <span class="samples-label">Try sample:</span>
+          <button type="button" class="sample-chip chip-safe" data-url="https://github.com/anupnaik3025/Phishing-URL-Detection-System">Safe · GitHub Repo</button>
+          <button type="button" class="sample-chip chip-danger" data-url="https://arnazon.com/login">Lookalike · arnazon.com</button>
+          <button type="button" class="sample-chip chip-danger" data-url="http://paypa1-secure-login.com/update">Typosquat · paypa1</button>
+          <button type="button" class="sample-chip chip-danger" data-url="https://example.org/search?q=&lt;script&gt;alert(1)&lt;/script&gt;">Hacker · XSS Payload</button>
+          <button type="button" class="sample-chip chip-warn" data-url="https://example.com:99999/test">Wrong · Bad Port</button>
+        </div>
       </form>
-      {% if not model_ready %}<p class="hint warning">Model not found. Download the dataset and run <code>python train_model.py</code>.</p>{% else %}<p class="hint">Your URL is analysed as text only. The application does not open or visit it.</p>{% endif %}
+
+      {% if not model_ready %}
+      <p class="hint warning">Model not found. Run <code>python download_dataset.py</code> and <code>python train_model.py</code> first.</p>
+      {% else %}
+      <p class="hint">Checks {{ stats.feature_count }} URL features, syntax rules, Unicode homographs, brand typosquatting, and offline threat feeds.</p>
+      {% endif %}
+
       {% if error %}<div class="message error">{{ error }}</div>{% endif %}
+
       {% if result %}
-      <div class="result {% if result.risk_level == 'safe' %}safe{% elif result.risk_level == 'caution' %}caution{% else %}danger{% endif %}">
-        <div class="result-icon">{% if result.risk_level == 'safe' %}✓{% elif result.risk_level == 'caution' %}!{% else %}⚠{% endif %}</div>
-        <div class="result-copy">
-          <span class="step">ANALYSIS RESULT · RISK SCORE {{ result.risk_score }}/100</span>
-          <h3>{{ result.label }}</h3>
-          <p>{% if not result.is_valid %}This input has structural or protocol errors that make the link broken or unsafe. Review the detected link errors below.{% elif result.risk_level == 'danger' %}This URL shows strong phishing, spoofing, or malicious patterns. Avoid opening it or entering sensitive credentials.{% elif result.risk_level == 'caution' %}This URL triggered moderate warning signals. Verify the exact domain and destination carefully before trusting it.{% else %}The model and threat-intel checks did not identify phishing or structural errors in this URL. This still does not guarantee safety.{% endif %}</p>
-        </div>
-        <div class="confidence">
-          {% if result.confidence is not none %}
-          <strong>{{ result.confidence }}%</strong><span>model confidence</span>
-          {% else %}
-          <strong>{{ result.risk_score }}/100</strong><span>syntax risk</span>
-          {% endif %}
-        </div>
-      </div>
+      <div class="result-shell">
+        <div class="result {% if result.risk_level == 'safe' %}safe{% elif result.risk_level == 'caution' %}caution{% else %}danger{% endif %}">
+          <div class="risk-ring" style="--score: {{ result.risk_score }};">
+            <svg viewBox="0 0 80 80" aria-hidden="true">
+              <circle class="ring-track" cx="40" cy="40" r="33"/>
+              <circle class="ring-fill" cx="40" cy="40" r="33"/>
+            </svg>
+            <div class="ring-text">
+              <strong>{{ result.risk_score }}</strong>
+              <span>RISK</span>
+            </div>
+          </div>
 
-      <div class="diagnostics">
-        <div class="diag-block">
-          <span class="step">DETECTED LINK ERRORS &amp; RISK SIGNALS</span>
-          <ul class="findings-list">
-            {% for item in result.findings %}
-            <li class="finding finding-{{ item.severity }}">
-              <span class="badge badge-{{ item.severity }}">{{ item.severity|upper }}</span>
-              <div><strong>{{ item.category }}:</strong> {{ item.message }}</div>
-            </li>
-            {% endfor %}
-          </ul>
+          <div class="result-copy">
+            <div class="verdict-row">
+              <span class="verdict-pill">{% if result.risk_level == 'safe' %}VERIFIED CLEAN SIGNALS{% elif result.risk_level == 'caution' %}CAUTION ADVISED{% elif not result.is_valid %}LINK SYNTAX ERROR{% else %}THREAT DETECTED{% endif %}</span>
+              <span class="verdict-url" title="{{ submitted }}">{{ submitted }}</span>
+            </div>
+            <h3>{{ result.label }}</h3>
+            <p>{% if not result.is_valid %}This input contains structural or protocol errors that make the link broken or unsafe. Review the detected link errors below.{% elif result.risk_level == 'danger' %}This URL shows strong phishing, spoofing, or malicious patterns. Avoid opening it or entering sensitive credentials.{% elif result.risk_level == 'caution' %}This URL triggered moderate warning signals. Verify the exact domain and destination carefully before trusting it.{% else %}No phishing patterns, typosquatting, hacker payloads, or syntax errors were detected. Always confirm sensitive sites independently.{% endif %}</p>
+          </div>
+
+          <div class="confidence">
+            {% if result.confidence is not none %}
+            <strong>{{ result.confidence }}%</strong>
+            <span>model confidence</span>
+            {% else %}
+            <strong>{{ result.risk_score }}/100</strong>
+            <span>syntax risk</span>
+            {% endif %}
+            <button type="button" id="copy-report" class="copy-btn">Copy JSON</button>
+          </div>
         </div>
 
-        <div class="diag-block">
-          <span class="step">PARSED LINK ANATOMY</span>
-          <dl class="anatomy-grid">
-            <div><dt>Scheme</dt><dd>{{ result.parsed.scheme }}</dd></div>
-            <div><dt>Host</dt><dd>{{ result.parsed.host }}</dd></div>
-            <div><dt>Domain</dt><dd>{{ result.parsed.registrable_domain }}</dd></div>
-            <div><dt>Subdomains</dt><dd>{{ result.parsed.subdomains }}</dd></div>
-            <div><dt>Path</dt><dd>{{ result.parsed.path }}</dd></div>
-            <div><dt>Query</dt><dd>{{ result.parsed.query }}</dd></div>
-          </dl>
+        <div class="diagnostics">
+          <div class="diag-block">
+            <div class="diag-head">
+              <span class="step">02 // DETECTED LINK ERRORS &amp; RISK SIGNALS</span>
+              <span class="diag-count">{{ result.findings|length }} finding{% if result.findings|length != 1 %}s{% endif %}</span>
+            </div>
+            <ul class="findings-list">
+              {% for item in result.findings %}
+              <li class="finding finding-{{ item.severity }}">
+                <span class="badge badge-{{ item.severity }}">{{ item.severity|upper }}</span>
+                <div class="finding-body">
+                  <strong>{{ item.category }}</strong>
+                  <p>{{ item.message }}</p>
+                </div>
+              </li>
+              {% endfor %}
+            </ul>
+          </div>
+
+          <div class="diag-block">
+            <div class="diag-head">
+              <span class="step">03 // PARSED LINK ANATOMY</span>
+              <span class="diag-count">STATIC PARSE</span>
+            </div>
+            <dl class="anatomy-grid">
+              <div><dt>Scheme</dt><dd>{{ result.parsed.scheme }}</dd></div>
+              <div><dt>Host</dt><dd>{{ result.parsed.host }}</dd></div>
+              <div><dt>Registrable Domain</dt><dd>{{ result.parsed.registrable_domain }}</dd></div>
+              <div><dt>Subdomains</dt><dd>{{ result.parsed.subdomains }}</dd></div>
+              <div><dt>Path</dt><dd>{{ result.parsed.path }}</dd></div>
+              <div><dt>Query</dt><dd>{{ result.parsed.query }}</dd></div>
+            </dl>
+          </div>
         </div>
+
+        <script id="result-json" type="application/json">{{ result | tojson }}</script>
       </div>
       {% endif %}
     </section>
 
     <section class="feature-row">
-      <article><span class="feature-icon">⌁</span><h3>Link error diagnostics</h3><p>Detects malformed schemes, bad ports, broken IPs, homographs, typosquatting, and exploit patterns.</p></article>
-      <article><span class="feature-icon">◈</span><h3>Multi-source ML + intel</h3><p>Combines UCI PhiUSIIL, OpenPhish, PhishingArmy, and Tranco domain intelligence locally.</p></article>
-      <article><span class="feature-icon">◎</span><h3>Privacy minded</h3><p>Zero live HTTP requests or URL navigation occur — every link is analyzed offline.</p></article>
+      <article>
+        <div class="feature-icon">⌘</div>
+        <h3>Syntax &amp; Error Engine</h3>
+        <p>Catches broken ports, malformed IPs, bad percent-encoding, dangerous schemes, and invisible zero-width characters.</p>
+      </article>
+      <article>
+        <div class="feature-icon">◈</div>
+        <h3>Fake &amp; Hacker Detection</h3>
+        <p>Spots Punycode, Cyrillic homographs, brand typosquatting, @ authority tricks, XSS/SQLi patterns, and payload links.</p>
+      </article>
+      <article>
+        <div class="feature-icon">◎</div>
+        <h3>Multi-Source Intelligence</h3>
+        <p>Combines UCI PhiUSIIL, OpenPhish, PhishingArmy, and Tranco top-domain data locally with zero live requests.</p>
+      </article>
     </section>
 
-    <section class="notice"><b>Research prototype</b><p>This educational tool can make mistakes. URL-only analysis cannot inspect page content or current domain reputation. Do not rely on it as your only security protection.</p></section>
+    <section class="notice">
+      <b>Security &amp; Research Disclaimer</b>
+      <p>PhishGuard is an educational machine-learning and static URL diagnostics tool. Offline analysis cannot inspect live webpage content, SSL certificates, or brand-new zero-day domains; never rely on a single static check for critical security decisions.</p>
+    </section>
   </main>
-  <footer><span>PHISHGUARD <i>·</i> STUDENT ML PROJECT</span><span>Built with Python + Flask + Scikit-learn</span></footer>
+
+  <footer>
+    <span>PHISHGUARD <i>·</i> CYBER THREAT-OPS CONSOLE</span>
+    <span>Python · Flask · Scikit-learn · Multi-Source Threat Intel</span>
+  </footer>
+
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>

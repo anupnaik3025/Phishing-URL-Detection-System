@@ -1,11 +1,13 @@
 """Flask interface for URL threat analysis, link-error diagnostics, and ML classification."""
 from pathlib import Path
+import json
 import joblib
 from flask import Flask, render_template, request, jsonify
 from url_analyzer import analyze_url
 
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "models" / "phishing_model.joblib"
+METRICS_PATH = ROOT / "reports" / "metrics.json"
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
@@ -17,7 +19,33 @@ def load_bundle():
     return joblib.load(MODEL_PATH)
 
 
+def load_engine_stats(loaded_bundle):
+    intel = loaded_bundle or {}
+    stats = {
+        "model_name": intel.get("model_name", "Not Loaded"),
+        "feature_count": len(intel.get("feature_columns", ())),
+        "threat_domains": len(intel.get("threat_domains", ())),
+        "trusted_domains": len(intel.get("trusted_domains", ())),
+        "accuracy_pct": None,
+        "precision_pct": None,
+    }
+    if METRICS_PATH.exists():
+        try:
+            metrics = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
+            selected = metrics.get("selected_model") or stats["model_name"]
+            comp = metrics.get("model_comparison_multi_source") or metrics.get("model_comparison") or {}
+            model_metrics = comp.get(selected, {})
+            if model_metrics.get("accuracy") is not None:
+                stats["accuracy_pct"] = round(model_metrics["accuracy"] * 100, 1)
+            if model_metrics.get("precision") is not None:
+                stats["precision_pct"] = round(model_metrics["precision"] * 100, 1)
+        except (OSError, ValueError, TypeError):
+            pass
+    return stats
+
+
 bundle = load_bundle()
+engine_stats = load_engine_stats(bundle)
 
 
 def validate_url(value):
@@ -49,6 +77,7 @@ def index():
         error=error,
         submitted=submitted or "",
         model_ready=bundle is not None,
+        stats=engine_stats,
     )
 
 
