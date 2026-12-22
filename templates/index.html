@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="PhishGuard — Offline URL threat intelligence, link-error diagnostics, and ML phishing detection.">
-  <title>PhishGuard — URL Risk Checker</title>
+  <meta name="description" content="PhishGuard Cyber Command — Offline URL threat intelligence, hacker-link forensics, and ML classification.">
+  <title>PhishGuard // Threat Command Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-  <div class="cyber-grid" aria-hidden="true"></div>
-  <div class="ambient ambient-one" aria-hidden="true"></div>
-  <div class="ambient ambient-two" aria-hidden="true"></div>
+  <canvas id="hacker-bg" class="hacker-canvas" aria-hidden="true"></canvas>
+  <div class="scanlines" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
 
   <header class="topbar">
     <div class="topbar-inner">
@@ -24,14 +24,17 @@
             <path d="m9 12 2 2 4-4"/>
           </svg>
         </span>
-        <span class="brand-text">phish<span>guard</span></span>
+        <span class="brand-text">PHISH<span>GUARD</span></span>
+        <span class="brand-tag">SEC-OPS v2.0</span>
       </a>
+
       <div class="topbar-right">
         <span class="status-pill {% if model_ready %}is-online{% else %}is-offline{% endif %}">
           <i></i>
-          {% if model_ready %}ENGINE ACTIVE · {{ stats.model_name|upper }}{% else %}MODEL NOT LOADED{% endif %}
+          {% if model_ready %}NODE_ARMED // {{ stats.model_name|upper }}{% else %}NODE_OFFLINE // NO_MODEL{% endif %}
         </span>
-        <button type="button" id="theme-toggle" class="theme-btn" aria-label="Toggle color theme" title="Switch light / dark theme">
+        <button type="button" id="fx-toggle" class="hud-btn" title="Toggle animated Matrix background">FX: ON</button>
+        <button type="button" id="theme-toggle" class="hud-btn" aria-label="Toggle color theme" title="Switch Hacker Dark / Clean Light">
           <span class="theme-icon-dark">☀</span>
           <span class="theme-icon-light">☾</span>
         </button>
@@ -41,75 +44,87 @@
 
   <main class="shell">
     <section class="hero">
-      <div class="eyebrow"><span></span> THREAT INTELLIGENCE · LINK DIAGNOSTICS · ML</div>
-      <h1>Inspect every link<br>before it <em>strikes.</em></h1>
-      <p class="intro">Analyze any URL offline for phishing patterns, typosquatted lookalike domains, homograph tricks, hacker payloads, and malformed link errors.</p>
+      <div class="hero-top">
+        <div class="eyebrow"><span></span> CYBER THREAT FORENSICS // STATIC URL INTERCEPTOR</div>
+        <h1>BREACH THE <em>DECEPTION</em><br>BEFORE YOU CLICK.</h1>
+        <p class="intro">Tactical offline inspection console engineered to expose phishing traps, lookalike typosquats, Unicode homographs, hacker exploit payloads, and malformed links.</p>
+      </div>
 
       <div class="telemetry-strip">
         <div class="tele-card">
-          <span class="tele-label">ML CLASSIFIER</span>
+          <span class="tele-label">ACTIVE_ENGINE</span>
           <strong class="tele-value">{{ stats.model_name }}</strong>
         </div>
         <div class="tele-card">
-          <span class="tele-label">TEST ACCURACY</span>
-          <strong class="tele-value">{% if stats.accuracy_pct is not none %}{{ stats.accuracy_pct }}%{% else %}—{% endif %}</strong>
+          <span class="tele-label">TEST_ACCURACY / PREC</span>
+          <strong class="tele-value">{% if stats.accuracy_pct is not none %}{{ stats.accuracy_pct }}% / {{ stats.precision_pct }}%{% else %}—{% endif %}</strong>
         </div>
         <div class="tele-card">
-          <span class="tele-label">PHISHING INTEL</span>
-          <strong class="tele-value">{{ "{:,}".format(stats.threat_domains) }}</strong>
+          <span class="tele-label">THREAT_BLOCKLIST</span>
+          <strong class="tele-value text-danger">{{ "{:,}".format(stats.threat_domains) }} DOMAINS</strong>
         </div>
         <div class="tele-card">
-          <span class="tele-label">TRUSTED INDEX</span>
-          <strong class="tele-value">{{ "{:,}".format(stats.trusted_domains) }}</strong>
+          <span class="tele-label">TRUSTED_BASELINE</span>
+          <strong class="tele-value text-safe">{{ "{:,}".format(stats.trusted_domains) }} TRANCO</strong>
         </div>
       </div>
     </section>
 
-    <section class="checker panel">
-      <div class="panel-heading">
-        <div>
-          <span class="step">01 // REAL-TIME URL INSPECTOR</span>
-          <h2>Scan &amp; diagnose a link</h2>
+    <section class="terminal-window panel">
+      <div class="hud-corner tl" aria-hidden="true"></div>
+      <div class="hud-corner tr" aria-hidden="true"></div>
+      <div class="hud-corner bl" aria-hidden="true"></div>
+      <div class="hud-corner br" aria-hidden="true"></div>
+
+      <div class="term-chrome">
+        <div class="term-dots" aria-hidden="true">
+          <span class="dot-red"></span>
+          <span class="dot-amber"></span>
+          <span class="dot-green"></span>
         </div>
+        <div class="term-title">root@phishguard:~/url-interceptor — bash</div>
         <div class="privacy-chip">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13">
             <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
           </svg>
-          OFFLINE · ZERO LIVE FETCHES
+          AIRGAPPED · ZERO LIVE CALLS
         </div>
       </div>
 
-      <form method="POST" action="/" id="scan-form">
-        <label for="url">Target Website URL or Raw Link</label>
+      <div class="term-boot">
+        <code><span class="prompt">$</span> phishguard --features {{ stats.feature_count }} --feeds phiusiil,openphish,phishingarmy,tranco --mode offline-forensics</code>
+        <code id="scan-trace" class="trace-line">{% if result %}[DONE] Target inspected -&gt; {{ result.label|upper }} (RISK {{ result.risk_score }}/100){% else %}[READY] Listening for target URI...{% endif %}</code>
+      </div>
+
+      <form method="POST" action="/" id="scan-form" class="scan-form">
+        <label for="url">TARGET URI // PASTE SUSPICIOUS OR UNKNOWN LINK</label>
         <div class="scan-bar">
           <div class="input-wrap">
-            <span class="input-prefix">URL</span>
-            <input id="url" name="url" type="text" placeholder="https://example.com/login or paste any suspicious link..." value="{{ submitted }}" maxlength="2048" required autocomplete="url" spellcheck="false">
-            <button type="button" id="clear-url" class="clear-btn" aria-label="Clear URL input" title="Clear input">✕</button>
+            <span class="input-prefix">scan&gt;</span>
+            <input id="url" name="url" type="text" placeholder="https://example.com/login or paste any suspect URL..." value="{{ submitted }}" maxlength="2048" required autocomplete="url" spellcheck="false">
+            <button type="button" id="clear-url" class="clear-btn" aria-label="Clear URL input" title="Clear input">CLR</button>
           </div>
           <button type="submit" id="submit-btn" class="analyze-btn" {% if not model_ready %}disabled{% endif %}>
-            <span>Analyze URL</span>
-            <b>→</b>
+            <span>EXECUTE SCAN</span>
+            <b>&gt;&gt;</b>
           </button>
         </div>
 
         <div class="quick-samples">
-          <span class="samples-label">Try sample:</span>
-          <button type="button" class="sample-chip chip-safe" data-url="https://github.com/anupnaik3025/Phishing-URL-Detection-System">Safe · GitHub Repo</button>
-          <button type="button" class="sample-chip chip-danger" data-url="https://arnazon.com/login">Lookalike · arnazon.com</button>
-          <button type="button" class="sample-chip chip-danger" data-url="http://paypa1-secure-login.com/update">Typosquat · paypa1</button>
-          <button type="button" class="sample-chip chip-danger" data-url="https://example.org/search?q=&lt;script&gt;alert(1)&lt;/script&gt;">Hacker · XSS Payload</button>
-          <button type="button" class="sample-chip chip-warn" data-url="https://example.com:99999/test">Wrong · Bad Port</button>
+          <span class="samples-label">PAYLOADS &amp; VECTORS:</span>
+          <button type="button" class="sample-chip chip-safe" data-url="https://github.com/anupnaik3025/Phishing-URL-Detection-System">[SAFE] github.com</button>
+          <button type="button" class="sample-chip chip-danger" data-url="https://arnazon.com/login">[SPOOF] arnazon.com</button>
+          <button type="button" class="sample-chip chip-danger" data-url="http://paypa1-secure-login.com/update">[TYPO] paypa1</button>
+          <button type="button" class="sample-chip chip-danger" data-url="https://example.org/search?q=&lt;script&gt;alert(1)&lt;/script&gt;">[XSS] &lt;script&gt;</button>
+          <button type="button" class="sample-chip chip-warn" data-url="https://example.com:99999/test">[ERR] :99999</button>
         </div>
       </form>
 
       {% if not model_ready %}
-      <p class="hint warning">Model not found. Run <code>python download_dataset.py</code> and <code>python train_model.py</code> first.</p>
-      {% else %}
-      <p class="hint">Checks {{ stats.feature_count }} URL features, syntax rules, Unicode homographs, brand typosquatting, and offline threat feeds.</p>
+      <p class="hint warning">[WARN] Model bundle offline. Run <code>python download_dataset.py</code> and <code>python train_model.py</code>.</p>
       {% endif %}
 
-      {% if error %}<div class="message error">{{ error }}</div>{% endif %}
+      {% if error %}<div class="message error">[ERROR] {{ error }}</div>{% endif %}
 
       {% if result %}
       <div class="result-shell">
@@ -127,35 +142,35 @@
 
           <div class="result-copy">
             <div class="verdict-row">
-              <span class="verdict-pill">{% if result.risk_level == 'safe' %}VERIFIED CLEAN SIGNALS{% elif result.risk_level == 'caution' %}CAUTION ADVISED{% elif not result.is_valid %}LINK SYNTAX ERROR{% else %}THREAT DETECTED{% endif %}</span>
+              <span class="verdict-pill">{% if result.risk_level == 'safe' %}STATUS // CLEAR{% elif result.risk_level == 'caution' %}STATUS // SUSPICIOUS{% elif not result.is_valid %}STATUS // SYNTAX_FAULT{% else %}ALERT // HOSTILE_LINK{% endif %}</span>
               <span class="verdict-url" title="{{ submitted }}">{{ submitted }}</span>
             </div>
             <h3>{{ result.label }}</h3>
-            <p>{% if not result.is_valid %}This input contains structural or protocol errors that make the link broken or unsafe. Review the detected link errors below.{% elif result.risk_level == 'danger' %}This URL shows strong phishing, spoofing, or malicious patterns. Avoid opening it or entering sensitive credentials.{% elif result.risk_level == 'caution' %}This URL triggered moderate warning signals. Verify the exact domain and destination carefully before trusting it.{% else %}No phishing patterns, typosquatting, hacker payloads, or syntax errors were detected. Always confirm sensitive sites independently.{% endif %}</p>
+            <p>{% if not result.is_valid %}Malformed protocol, host, port, or syntax error detected. Review the forensic trace below.{% elif result.risk_level == 'danger' %}High-risk phishing, impersonation, or malicious payload signature detected. Do not visit or enter credentials.{% elif result.risk_level == 'caution' %}Moderate warning triggers observed. Inspect the host and path carefully before proceeding.{% else %}No malicious signatures, homographs, typosquats, blocklist hits, or syntax faults detected.{% endif %}</p>
           </div>
 
           <div class="confidence">
             {% if result.confidence is not none %}
             <strong>{{ result.confidence }}%</strong>
-            <span>model confidence</span>
+            <span>MODEL_CONF</span>
             {% else %}
             <strong>{{ result.risk_score }}/100</strong>
-            <span>syntax risk</span>
+            <span>SYNTAX_RISK</span>
             {% endif %}
-            <button type="button" id="copy-report" class="copy-btn">Copy JSON</button>
+            <button type="button" id="copy-report" class="copy-btn">COPY_JSON</button>
           </div>
         </div>
 
         <div class="diagnostics">
           <div class="diag-block">
             <div class="diag-head">
-              <span class="step">02 // DETECTED LINK ERRORS &amp; RISK SIGNALS</span>
-              <span class="diag-count">{{ result.findings|length }} finding{% if result.findings|length != 1 %}s{% endif %}</span>
+              <span class="step">01 // FORENSIC FINDINGS &amp; LINK ERRORS</span>
+              <span class="diag-count">{{ result.findings|length }} TRACE{% if result.findings|length != 1 %}S{% endif %}</span>
             </div>
             <ul class="findings-list">
               {% for item in result.findings %}
               <li class="finding finding-{{ item.severity }}">
-                <span class="badge badge-{{ item.severity }}">{{ item.severity|upper }}</span>
+                <span class="badge badge-{{ item.severity }}">[{{ item.severity|upper }}]</span>
                 <div class="finding-body">
                   <strong>{{ item.category }}</strong>
                   <p>{{ item.message }}</p>
@@ -167,16 +182,16 @@
 
           <div class="diag-block">
             <div class="diag-head">
-              <span class="step">03 // PARSED LINK ANATOMY</span>
-              <span class="diag-count">STATIC PARSE</span>
+              <span class="step">02 // PARSED TARGET ANATOMY</span>
+              <span class="diag-count">HEX_PARSE</span>
             </div>
             <dl class="anatomy-grid">
-              <div><dt>Scheme</dt><dd>{{ result.parsed.scheme }}</dd></div>
-              <div><dt>Host</dt><dd>{{ result.parsed.host }}</dd></div>
-              <div><dt>Registrable Domain</dt><dd>{{ result.parsed.registrable_domain }}</dd></div>
-              <div><dt>Subdomains</dt><dd>{{ result.parsed.subdomains }}</dd></div>
-              <div><dt>Path</dt><dd>{{ result.parsed.path }}</dd></div>
-              <div><dt>Query</dt><dd>{{ result.parsed.query }}</dd></div>
+              <div><dt>PROTOCOL</dt><dd>{{ result.parsed.scheme }}</dd></div>
+              <div><dt>HOST</dt><dd>{{ result.parsed.host }}</dd></div>
+              <div><dt>REG_DOMAIN</dt><dd>{{ result.parsed.registrable_domain }}</dd></div>
+              <div><dt>SUBDOMAINS</dt><dd>{{ result.parsed.subdomains }}</dd></div>
+              <div><dt>PATH</dt><dd>{{ result.parsed.path }}</dd></div>
+              <div><dt>QUERY</dt><dd>{{ result.parsed.query }}</dd></div>
             </dl>
           </div>
         </div>
@@ -188,31 +203,31 @@
 
     <section class="feature-row">
       <article>
-        <div class="feature-icon">⌘</div>
-        <h3>Syntax &amp; Error Engine</h3>
-        <p>Catches broken ports, malformed IPs, bad percent-encoding, dangerous schemes, and invisible zero-width characters.</p>
+        <div class="feature-icon">01</div>
+        <h3>Syntax &amp; Error Diagnostics</h3>
+        <p>Detects bad ports, broken IPs, invalid percent-encoding, dangerous schemes, and invisible zero-width Unicode chars.</p>
       </article>
       <article>
-        <div class="feature-icon">◈</div>
-        <h3>Fake &amp; Hacker Detection</h3>
-        <p>Spots Punycode, Cyrillic homographs, brand typosquatting, @ authority tricks, XSS/SQLi patterns, and payload links.</p>
+        <div class="feature-icon">02</div>
+        <h3>Spoof &amp; Hacker Payload Radar</h3>
+        <p>Flags Punycode, Cyrillic homographs, brand typosquats, @ redirects, XSS/SQLi signatures, and `.exe`/`.ps1` payloads.</p>
       </article>
       <article>
-        <div class="feature-icon">◎</div>
+        <div class="feature-icon">03</div>
         <h3>Multi-Source Intelligence</h3>
-        <p>Combines UCI PhiUSIIL, OpenPhish, PhishingArmy, and Tranco top-domain data locally with zero live requests.</p>
+        <p>Evaluated against UCI PhiUSIIL, OpenPhish, PhishingArmy, and Tranco Top 1M locally with zero outbound requests.</p>
       </article>
     </section>
 
     <section class="notice">
-      <b>Security &amp; Research Disclaimer</b>
-      <p>PhishGuard is an educational machine-learning and static URL diagnostics tool. Offline analysis cannot inspect live webpage content, SSL certificates, or brand-new zero-day domains; never rely on a single static check for critical security decisions.</p>
+      <b>// OPERATIONAL DISCLAIMER</b>
+      <p>PhishGuard is an offline educational threat-intelligence &amp; ML analyzer. Static inspection cannot retrieve live HTML, SSL certificates, or brand-new zero-day domains; never rely on one static scanner alone for critical decisions.</p>
     </section>
   </main>
 
   <footer>
-    <span>PHISHGUARD <i>·</i> CYBER THREAT-OPS CONSOLE</span>
-    <span>Python · Flask · Scikit-learn · Multi-Source Threat Intel</span>
+    <span>PHISHGUARD <i>//</i> THREAT_COMMAND_CONSOLE</span>
+    <span>PYTHON · FLASK · SCIKIT-LEARN · OFFLINE FORENSICS</span>
   </footer>
 
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>
