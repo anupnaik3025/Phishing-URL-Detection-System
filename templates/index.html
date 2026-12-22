@@ -37,18 +37,54 @@
       {% if not model_ready %}<p class="hint warning">Model not found. Download the dataset and run <code>python train_model.py</code>.</p>{% else %}<p class="hint">Your URL is analysed as text only. The application does not open or visit it.</p>{% endif %}
       {% if error %}<div class="message error">{{ error }}</div>{% endif %}
       {% if result %}
-      <div class="result {% if result.is_phishing %}danger{% else %}safe{% endif %}">
-        <div class="result-icon">{% if result.is_phishing %}⚠{% else %}✓{% endif %}</div>
-        <div class="result-copy"><span class="step">ANALYSIS RESULT</span><h3>{{ result.label }}</h3><p>{% if result.is_phishing %}This URL has patterns associated with phishing in the training data. Avoid entering sensitive information.{% else %}The model did not identify strong phishing patterns in this URL. This does not guarantee that the site is safe.{% endif %}</p></div>
-        {% if result.confidence is not none %}<div class="confidence"><strong>{{ result.confidence }}%</strong><span>model confidence</span></div>{% endif %}
+      <div class="result {% if result.risk_level == 'safe' %}safe{% elif result.risk_level == 'caution' %}caution{% else %}danger{% endif %}">
+        <div class="result-icon">{% if result.risk_level == 'safe' %}✓{% elif result.risk_level == 'caution' %}!{% else %}⚠{% endif %}</div>
+        <div class="result-copy">
+          <span class="step">ANALYSIS RESULT · RISK SCORE {{ result.risk_score }}/100</span>
+          <h3>{{ result.label }}</h3>
+          <p>{% if not result.is_valid %}This input has structural or protocol errors that make the link broken or unsafe. Review the detected link errors below.{% elif result.risk_level == 'danger' %}This URL shows strong phishing, spoofing, or malicious patterns. Avoid opening it or entering sensitive credentials.{% elif result.risk_level == 'caution' %}This URL triggered moderate warning signals. Verify the exact domain and destination carefully before trusting it.{% else %}The model and threat-intel checks did not identify phishing or structural errors in this URL. This still does not guarantee safety.{% endif %}</p>
+        </div>
+        <div class="confidence">
+          {% if result.confidence is not none %}
+          <strong>{{ result.confidence }}%</strong><span>model confidence</span>
+          {% else %}
+          <strong>{{ result.risk_score }}/100</strong><span>syntax risk</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="diagnostics">
+        <div class="diag-block">
+          <span class="step">DETECTED LINK ERRORS &amp; RISK SIGNALS</span>
+          <ul class="findings-list">
+            {% for item in result.findings %}
+            <li class="finding finding-{{ item.severity }}">
+              <span class="badge badge-{{ item.severity }}">{{ item.severity|upper }}</span>
+              <div><strong>{{ item.category }}:</strong> {{ item.message }}</div>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+
+        <div class="diag-block">
+          <span class="step">PARSED LINK ANATOMY</span>
+          <dl class="anatomy-grid">
+            <div><dt>Scheme</dt><dd>{{ result.parsed.scheme }}</dd></div>
+            <div><dt>Host</dt><dd>{{ result.parsed.host }}</dd></div>
+            <div><dt>Domain</dt><dd>{{ result.parsed.registrable_domain }}</dd></div>
+            <div><dt>Subdomains</dt><dd>{{ result.parsed.subdomains }}</dd></div>
+            <div><dt>Path</dt><dd>{{ result.parsed.path }}</dd></div>
+            <div><dt>Query</dt><dd>{{ result.parsed.query }}</dd></div>
+          </dl>
+        </div>
       </div>
       {% endif %}
     </section>
 
     <section class="feature-row">
-      <article><span class="feature-icon">⌁</span><h3>URL features</h3><p>Examines length, symbols, host structure, tokens and text patterns.</p></article>
-      <article><span class="feature-icon">◈</span><h3>ML classification</h3><p>Uses a trained Scikit-learn model selected through test-set evaluation.</p></article>
-      <article><span class="feature-icon">◎</span><h3>Privacy minded</h3><p>No DNS lookup, page fetch, or URL navigation is performed.</p></article>
+      <article><span class="feature-icon">⌁</span><h3>Link error diagnostics</h3><p>Detects malformed schemes, bad ports, broken IPs, homographs, typosquatting, and exploit patterns.</p></article>
+      <article><span class="feature-icon">◈</span><h3>Multi-source ML + intel</h3><p>Combines UCI PhiUSIIL, OpenPhish, PhishingArmy, and Tranco domain intelligence locally.</p></article>
+      <article><span class="feature-icon">◎</span><h3>Privacy minded</h3><p>Zero live HTTP requests or URL navigation occur — every link is analyzed offline.</p></article>
     </section>
 
     <section class="notice"><b>Research prototype</b><p>This educational tool can make mistakes. URL-only analysis cannot inspect page content or current domain reputation. Do not rely on it as your only security protection.</p></section>

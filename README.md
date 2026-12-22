@@ -1,18 +1,17 @@
 # Phishing URL Detection System
 
-A portfolio-ready machine-learning web application that classifies a submitted URL using **URL-string features only**.
+A machine-learning and link-diagnostics web application that inspects any submitted URL for **phishing patterns, fake/typosquatted domains, hacker payload signatures, and syntax errors** using offline URL analysis and local threat-intelligence datasets.
 
-> **Important scope note:** The UCI PhiUSIIL dataset includes features derived from both URLs and webpage source code. This project deliberately trains only on features that can be extracted from the URL string itself. It does not claim to inspect page HTML, browser behaviour, certificates, redirects, or live reputation feeds.
+> **Important scope note:** The application never visits, resolves DNS for, or executes any user-submitted URL. It evaluates URL-string features, structural/syntax rules, homoglyph/typosquatting checks, and local snapshots of public threat feeds without fetching live webpage HTML.
 
 ## Features
 
-- URL-only feature extraction (length, dots, hyphens, digits, special characters, IP host, HTTPS scheme, suspicious tokens, subdomain count, entropy, and more).
-- Train/test split with stratification.
-- Compare Logistic Regression and Random Forest.
-- Accuracy, precision, recall, F1, ROC-AUC (when available), confusion matrix, and classification report.
-- Flask interface with URL validation and clear prediction output.
-- Model and evaluation metadata saved locally.
-- No URL is opened or fetched by the application.
+- **Link Error & Syntax Diagnostics:** Detects malformed schemes (`htp://`, `javascript:`, `data:`), invalid/out-of-range ports, broken IPv4 syntax, invalid percent-encoding, missing TLDs, spaces/control characters, and invisible zero-width characters.
+- **Fake & Spoofed Domain Checks:** Detects Punycode (`xn--`), Cyrillic/Greek homograph confusables, brand impersonation (`login.microsoft.com.verify-user.com`), and Damerau-Levenshtein typosquatting (`arnazon.com`, `paypa1.com`).
+- **Hacker & Malware Payload Signals:** Flags raw IP hosts, `@` authority tricks, double-slash path redirects, nested redirect URLs in query strings, executable payload extensions (`.exe`, `.apk`, `.ps1`, etc.), and XSS/SQLi/traversal signatures.
+- **Multi-Source ML + Threat Intelligence:** Trains and compares Logistic Regression, Random Forest, Extra Trees, and Hist Gradient Boosting across **UCI PhiUSIIL**, **OpenPhish**, **PhishingArmy**, and **Tranco Top 1M**, bundling compact local lookup sets alongside the ML model.
+- **Diagnostic Flask UI & JSON API:** Displays verdict, risk score (`0–100`), model confidence, parsed link anatomy, and itemized link errors/risk findings.
+- **Privacy Minded:** No URL is opened, fetched, or navigated to by the application.
 
 ## Technology
 
@@ -45,17 +44,17 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-## 3. Download the dataset
+## 3. Download datasets and threat intelligence
 
 ```bash
 python download_dataset.py
 ```
 
-This uses the `ucimlrepo` package to fetch UCI dataset ID **967** and saves the original data to `data/raw/phiusiil.csv`.
-
-Dataset: [UCI PhiUSIIL Phishing URL (Website)](https://archive.ics.uci.edu/dataset/967/phiusil+phishing+url+dataset)
-
-The dataset contains 235,795 rows: 134,850 legitimate and 100,945 phishing examples. UCI documents labels as `1 = legitimate` and `0 = phishing`. Dataset licence: CC BY 4.0.
+This downloads public training and reputation datasets into `data/raw/`:
+1. **UCI PhiUSIIL (ID 967)** (`data/raw/phiusiil.csv`): 235,795 rows (`1 = legitimate`, `0 = phishing`, CC BY 4.0).
+2. **OpenPhish** (`data/raw/openphish.txt`): Active community phishing URLs.
+3. **PhishingArmy** (`data/raw/phishing_army.txt`): Community-aggregated phishing domain blocklist.
+4. **Tranco Top 1M** (`data/raw/tranco_top1m.csv`): Top 1,000,000 ranked internet domains.
 
 Citation:
 Prasad, A. & Chandra, S. (2024). *PhiUSIIL Phishing URL (Website)*. UCI Machine Learning Repository. https://doi.org/10.1016/j.cose.2023.103545.
@@ -67,13 +66,12 @@ python train_model.py
 ```
 
 The training script:
-1. Loads the CSV and locates the `URL` and `label` columns.
-2. Keeps only raw URL text and labels; it does not use webpage/HTML-derived fields.
-3. Extracts URL-string features.
-4. Creates a stratified train/test split.
-5. Compares Logistic Regression and Random Forest.
-6. Saves the best model to `models/phishing_model.joblib`.
-7. Saves metrics and a confusion matrix image in `reports/`.
+1. Loads UCI PhiUSIIL, OpenPhish, PhishingArmy, and Tranco domains.
+2. Creates stratified train/test splits and augments only the legitimate training split with realistic path, query, and subdomain variants to avoid bare-homepage dataset bias.
+3. Extracts URL-string features via `feature_extractor.py`.
+4. Compares Logistic Regression, Random Forest, Extra Trees, and Hist Gradient Boosting.
+5. Saves the best model and compact threat/trusted domain lookup sets to `models/phishing_model.joblib`.
+6. Saves evaluation metrics and a confusion matrix image in `reports/`.
 
 Training may take a few minutes depending on your computer.
 
@@ -90,12 +88,13 @@ Open http://127.0.0.1:5000 in your browser.
 ```text
 phishing-url-detection/
 ├── app.py
+├── url_analyzer.py
 ├── train_model.py
 ├── download_dataset.py
 ├── feature_extractor.py
 ├── requirements.txt
 ├── data/
-│   ├── raw/                 # downloaded dataset (not committed)
+│   ├── raw/                 # downloaded datasets & feeds (not committed)
 │   └── sample_urls.csv      # tiny illustrative examples, not training data
 ├── models/                  # generated after training (not committed)
 ├── reports/                 # generated after training
@@ -105,6 +104,7 @@ phishing-url-detection/
 │   ├── css/style.css
 │   └── js/main.js
 └── tests/
+    ├── test_analyzer.py
     └── test_features.py
 ```
 

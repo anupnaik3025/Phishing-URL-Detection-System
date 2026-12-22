@@ -1,9 +1,8 @@
-"""Flask interface for the URL-only phishing classifier."""
+"""Flask interface for URL threat analysis, link-error diagnostics, and ML classification."""
 from pathlib import Path
-import re
 import joblib
 from flask import Flask, render_template, request, jsonify
-from feature_extractor import transform_urls
+from url_analyzer import analyze_url
 
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "models" / "phishing_model.joblib"
@@ -11,12 +10,15 @@ MODEL_PATH = ROOT / "models" / "phishing_model.joblib"
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
+
 def load_bundle():
     if not MODEL_PATH.exists():
         return None
     return joblib.load(MODEL_PATH)
 
+
 bundle = load_bundle()
+
 
 def validate_url(value):
     value = (value or "").strip()
@@ -24,27 +26,12 @@ def validate_url(value):
         return None, "Please enter a URL."
     if len(value) > 2048:
         return None, "URL is too long (maximum 2,048 characters)."
-    if any(ch.isspace() for ch in value):
-        return None, "Please enter a valid URL without spaces."
-    candidate = value if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", value) else "http://" + value
-    if not re.match(r"^https?://[^/]+", candidate, re.IGNORECASE):
-        return None, "Please enter a valid web address, such as example.com."
     return value, None
 
+
 def predict_url(url):
-    if bundle is None:
-        raise RuntimeError("Model is not trained. Run python train_model.py first.")
-    features = transform_urls([url])
-    model = bundle["model"]
-    prediction = int(model.predict(features)[0])  # 1 phishing, 0 legitimate
-    confidence = None
-    if hasattr(model, "predict_proba"):
-        confidence = float(max(model.predict_proba(features)[0])) * 100
-    return {
-        "label": "Potentially Phishing" if prediction == 1 else "Likely Legitimate",
-        "is_phishing": bool(prediction),
-        "confidence": round(confidence, 1) if confidence is not None else None,
-    }
+    return analyze_url(url, bundle)
+
 
 @app.route("/", methods=["GET", "POST"])
 def index():
@@ -56,8 +43,14 @@ def index():
                 result = predict_url(submitted)
             except RuntimeError as exc:
                 error = str(exc)
-    return render_template("index.html", result=result, error=error, submitted=submitted,
-                           model_ready=bundle is not None)
+    return render_template(
+        "index.html",
+        result=result,
+        error=error,
+        submitted=submitted or "",
+        model_ready=bundle is not None,
+    )
+
 
 @app.post("/api/predict")
 def api_predict():
@@ -70,9 +63,17 @@ def api_predict():
     except RuntimeError as exc:
         return jsonify({"error": str(exc)}), 503
 
+
 @app.get("/health")
 def health():
-    return jsonify({"status": "ok", "model_ready": bundle is not None})
+    intel = bundle or {}
+    return jsonify({
+        "status": "ok",
+        "model_ready": bundle is not None,
+        "threat_domains": len(intel.get("threat_domains", ())),
+        "trusted_domains": len(intel.get("trusted_domains", ())),
+    })
+
 
 if __name__ == "__main__":
     app.run(debug=True)

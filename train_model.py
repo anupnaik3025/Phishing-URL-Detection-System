@@ -1,4 +1,4 @@
-"""Train and compare URL-only phishing classifiers."""
+"""Train and compare URL-only phishing classifiers across multi-source datasets."""
 from pathlib import Path
 import json
 import random
@@ -24,10 +24,14 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from feature_extractor import transform_urls, FEATURE_COLUMNS
+from feature_extractor import FEATURE_COLUMNS, safe_urlsplit, transform_urls
 
 ROOT = Path(__file__).resolve().parent
-DATA_PATH = ROOT / "data" / "raw" / "phiusiil.csv"
+RAW_DIR = ROOT / "data" / "raw"
+DATA_PATH = RAW_DIR / "phiusiil.csv"
+OPENPHISH_PATH = RAW_DIR / "openphish.txt"
+PHISHING_ARMY_PATH = RAW_DIR / "phishing_army.txt"
+TRANCO_PATH = RAW_DIR / "tranco_top1m.csv"
 MODEL_DIR = ROOT / "models"
 REPORT_DIR = ROOT / "reports"
 
@@ -42,6 +46,10 @@ BENIGN_SUBDOMAINS = (
     "", "", "", "docs.", "en.", "blog.", "support.", "app.", "mail.", "accounts.",
     "colab.research.", "en.m.",
 )
+PHISH_SAMPLE_PATHS = (
+    "", "/", "/login", "/signin", "/verify/account", "/secure/update",
+    "/auth/confirm.php", "/portal/billing/password", "/webscr?cmd=_login",
+)
 
 
 def find_column(columns, candidates):
@@ -52,7 +60,7 @@ def find_column(columns, candidates):
     return None
 
 
-def augment_legitimate_training_urls(legitimate_urls: list[str], sample_size: int = 120_000, seed: int = 42) -> list[str]:
+def augment_legitimate_training_urls(legitimate_urls: list[str], sample_size: int = 80_000, seed: int = 42) -> list[str]:
     """Generate realistic path, query, and subdomain variants from legitimate training domains.
 
     UCI PhiUSIIL stores legitimate samples exclusively as bare `https://www.<domain>` homepages.
@@ -97,6 +105,83 @@ def augment_legitimate_training_urls(legitimate_urls: list[str], sample_size: in
     return augmented
 
 
+def _load_threat_feeds() -> tuple[set[str], set[str], list[str], list[str]]:
+    """Load OpenPhish active URLs and PhishingArmy blocklisted domains."""
+    openphish_urls: list[str] = []
+    threat_domains: set[str] = set()
+
+    if OPENPHISH_PATH.exists():
+        for line in OPENPHISH_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
+            url = line.strip()
+            if url and not url.startswith("#"):
+                openphish_urls.append(url)
+                host = safe_urlsplit(url)["host_no_www"]
+                if host:
+                    threat_domains.add(host)
+
+    phishing_army_domains: list[str] = []
+    if PHISHING_ARMY_PATH.exists():
+        for line in PHISHING_ARMY_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
+            dom = line.strip().lower()
+            if dom and not dom.startswith("#") and "." in dom:
+                phishing_army_domains.append(dom)
+                threat_domains.add(dom)
+
+    return set(u.rstrip("/") for u in openphish_urls), threat_domains, openphish_urls, phishing_army_domains
+
+
+def _load_tranco_domains(threat_domains: set[str], max_rank_for_sampling: int = 100_000) -> tuple[set[str], tuple[str, ...], list[str]]:
+    """Load Tranco top domains, excluding any domain present in threat feeds."""
+    trusted_domains: set[str] = set()
+    top_brand_labels: list[str] = []
+    sampled_domains: list[str] = []
+
+    if not TRANCO_PATH.exists():
+        return trusted_domains, (), sampled_domains
+
+    for line in TRANCO_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
+        parts = line.strip().split(",", 1)
+        if len(parts) != 2:
+            continue
+        try:
+            rank = int(parts[0])
+        except ValueError:
+            continue
+        dom = parts[1].strip().lower()
+        if not dom or dom in threat_domains:
+            continue
+        if rank <= 50_000:
+            trusted_domains.add(dom)
+        if rank <= 500 and len(dom.split(".")[0]) >= 6:
+            top_brand_labels.append(dom)
+        if rank <= max_rank_for_sampling:
+            sampled_domains.append(dom)
+
+    return trusted_domains, tuple(top_brand_labels), sampled_domains
+
+
+def _domain_to_phish_urls(domains: list[str], seed: int) -> list[str]:
+    rng = random.Random(seed)
+    urls = []
+    for dom in domains:
+        scheme = "http" if rng.random() < 0.65 else "https"
+        path = rng.choice(PHISH_SAMPLE_PATHS)
+        urls.append(f"{scheme}://{dom}{path}")
+    return urls
+
+
+def _evaluate(model, X, y_true) -> dict:
+    predictions = model.predict(X)
+    probabilities = model.predict_proba(X)[:, 1] if hasattr(model, "predict_proba") else None
+    return {
+        "accuracy": float(accuracy_score(y_true, predictions)),
+        "precision": float(precision_score(y_true, predictions, zero_division=0)),
+        "recall": float(recall_score(y_true, predictions, zero_division=0)),
+        "f1": float(f1_score(y_true, predictions, zero_division=0)),
+        "roc_auc": float(roc_auc_score(y_true, probabilities)) if probabilities is not None else None,
+    }
+
+
 def main():
     if not DATA_PATH.exists():
         print("Dataset not found. First run: python download_dataset.py")
@@ -117,19 +202,66 @@ def main():
 
     # UCI PhiUSIIL: label 1 = legitimate, 0 = phishing.
     # Convert to project convention: 1 = phishing, 0 = legitimate.
-    y = (clean[label_col].astype(int) == 0).astype(int)
-    urls_train, urls_test, y_train, y_test = train_test_split(
-        clean[url_col].tolist(), y.tolist(), test_size=0.20, random_state=42, stratify=y
+    y_phi = (clean[label_col].astype(int) == 0).astype(int)
+    phi_train_u, phi_test_u, phi_train_y, phi_test_y = train_test_split(
+        clean[url_col].tolist(), y_phi.tolist(), test_size=0.20, random_state=42, stratify=y_phi
     )
 
-    legitimate_train = [u for u, label in zip(urls_train, y_train) if label == 0]
-    augmented_legitimate = augment_legitimate_training_urls(legitimate_train)
-    train_urls_balanced = urls_train + augmented_legitimate
-    y_train_balanced = y_train + [0] * len(augmented_legitimate)
+    openphish_set, threat_domains, openphish_list, phishing_army_list = _load_threat_feeds()
+    trusted_domains, top_brand_labels, tranco_sampled = _load_tranco_domains(threat_domains)
 
-    print(f"Extracting features for {len(train_urls_balanced):,} training URLs and {len(urls_test):,} test URLs...")
-    X_train = transform_urls(train_urls_balanced)
-    X_test = transform_urls(urls_test)
+    rng = random.Random(42)
+    extra_train_u: list[str] = []
+    extra_train_y: list[int] = []
+    extra_test_u: list[str] = []
+    extra_test_y: list[int] = []
+
+    if openphish_list:
+        op_tr, op_te = train_test_split(openphish_list, test_size=0.20, random_state=42)
+        extra_train_u.extend(op_tr)
+        extra_train_y.extend([1] * len(op_tr))
+        extra_test_u.extend(op_te)
+        extra_test_y.extend([1] * len(op_te))
+
+    if phishing_army_list:
+        pa_subset = rng.sample(phishing_army_list, min(40_000, len(phishing_army_list)))
+        pa_tr, pa_te = train_test_split(pa_subset, test_size=0.20, random_state=42)
+        pa_tr_urls = _domain_to_phish_urls(pa_tr, seed=42)
+        pa_te_urls = _domain_to_phish_urls(pa_te, seed=43)
+        extra_train_u.extend(pa_tr_urls)
+        extra_train_y.extend([1] * len(pa_tr_urls))
+        extra_test_u.extend(pa_te_urls)
+        extra_test_y.extend([1] * len(pa_te_urls))
+
+    if tranco_sampled:
+        # Include top 10,000 domains plus a uniform sample across ranks 10,001..100,000.
+        top10k = tranco_sampled[:10_000]
+        rest = rng.sample(tranco_sampled[10_000:], min(40_000, max(len(tranco_sampled) - 10_000, 0)))
+        tranco_subset = top10k + rest
+        tr_tr, tr_te = train_test_split(tranco_subset, test_size=0.20, random_state=42)
+        tr_tr_bare = [f"https://{d}" if i % 2 == 0 else f"https://www.{d}" for i, d in enumerate(tr_tr)]
+        tr_tr_aug = augment_legitimate_training_urls(tr_tr_bare, sample_size=40_000, seed=77)
+        tr_te_urls = [f"https://{d}" if i % 2 == 0 else f"https://www.{d}" for i, d in enumerate(tr_te)]
+        extra_train_u.extend(tr_tr_bare + tr_tr_aug)
+        extra_train_y.extend([0] * (len(tr_tr_bare) + len(tr_tr_aug)))
+        extra_test_u.extend(tr_te_urls)
+        extra_test_y.extend([0] * len(tr_te_urls))
+
+    phi_legitimate_train = [u for u, label in zip(phi_train_u, phi_train_y) if label == 0]
+    phi_augmented_legitimate = augment_legitimate_training_urls(phi_legitimate_train, sample_size=80_000, seed=42)
+
+    train_urls_all = phi_train_u + phi_augmented_legitimate + extra_train_u
+    train_y_all = phi_train_y + [0] * len(phi_augmented_legitimate) + extra_train_y
+    test_urls_all = phi_test_u + extra_test_u
+    test_y_all = phi_test_y + extra_test_y
+
+    print(
+        f"Extracting features for {len(train_urls_all):,} training URLs "
+        f"and {len(test_urls_all):,} held-out test URLs ({len(phi_test_u):,} PhiUSIIL + {len(extra_test_u):,} multi-source)..."
+    )
+    X_train = transform_urls(train_urls_all)
+    X_test_phi = transform_urls(phi_test_u)
+    X_test_all = transform_urls(test_urls_all)
 
     candidates = {
         "Logistic Regression": Pipeline([
@@ -137,11 +269,11 @@ def main():
             ("model", LogisticRegression(max_iter=1200, class_weight="balanced")),
         ]),
         "Random Forest": RandomForestClassifier(
-            n_estimators=250, max_depth=None, min_samples_leaf=2,
+            n_estimators=220, max_depth=None, min_samples_leaf=2,
             class_weight="balanced_subsample", random_state=42, n_jobs=-1,
         ),
         "Extra Trees": ExtraTreesClassifier(
-            n_estimators=250, min_samples_leaf=2,
+            n_estimators=220, min_samples_leaf=2,
             class_weight="balanced", random_state=42, n_jobs=-1,
         ),
         "Hist Gradient Boosting": HistGradientBoostingClassifier(
@@ -151,60 +283,70 @@ def main():
     }
 
     results = {}
-    best_name, best_model, best_f1 = None, None, -1
+    phi_results = {}
+    best_name, best_model, best_f1 = None, None, -1.0
     for name, model in candidates.items():
         print(f"Training {name}...")
-        model.fit(X_train, y_train_balanced)
-        predictions = model.predict(X_test)
-        probabilities = model.predict_proba(X_test)[:, 1] if hasattr(model, "predict_proba") else None
-        metrics = {
-            "accuracy": float(accuracy_score(y_test, predictions)),
-            "precision": float(precision_score(y_test, predictions, zero_division=0)),
-            "recall": float(recall_score(y_test, predictions, zero_division=0)),
-            "f1": float(f1_score(y_test, predictions, zero_division=0)),
-            "roc_auc": float(roc_auc_score(y_test, probabilities)) if probabilities is not None else None,
-        }
-        results[name] = metrics
-        print(name, metrics)
-        if metrics["f1"] > best_f1:
-            best_name, best_model, best_f1 = name, model, metrics["f1"]
+        model.fit(X_train, train_y_all)
+        metrics_all = _evaluate(model, X_test_all, test_y_all)
+        metrics_phi = _evaluate(model, X_test_phi, phi_test_y)
+        results[name] = metrics_all
+        phi_results[name] = metrics_phi
+        print(f"{name} (multi-source): {metrics_all}")
+        print(f"{name} (PhiUSIIL):     {metrics_phi}")
+        if metrics_all["f1"] > best_f1:
+            best_name, best_model, best_f1 = name, model, metrics_all["f1"]
 
     MODEL_DIR.mkdir(exist_ok=True)
     REPORT_DIR.mkdir(exist_ok=True)
     if hasattr(best_model, "n_jobs"):
         # Avoid thread-pool overhead and sklearn parallel warnings during single-URL web inference.
         best_model.set_params(n_jobs=1)
-    joblib.dump({
-        "model": best_model,
-        "feature_columns": FEATURE_COLUMNS,
-        "model_name": best_name,
-        "positive_label": "phishing",
-        "negative_label": "legitimate",
-    }, MODEL_DIR / "phishing_model.joblib")
 
-    best_predictions = best_model.predict(X_test)
+    joblib.dump(
+        {
+            "model": best_model,
+            "feature_columns": FEATURE_COLUMNS,
+            "model_name": best_name,
+            "positive_label": "phishing",
+            "negative_label": "legitimate",
+            "openphish_urls": openphish_set,
+            "threat_domains": threat_domains,
+            "trusted_domains": trusted_domains,
+            "top_brand_labels": top_brand_labels,
+        },
+        MODEL_DIR / "phishing_model.joblib",
+        compress=3,
+    )
+
+    best_predictions = best_model.predict(X_test_all)
     report = {
-        "dataset": "UCI PhiUSIIL Phishing URL Dataset (ID 967)",
-        "rows_used": int(len(clean)),
-        "augmented_legitimate_train_rows": int(len(augmented_legitimate)),
+        "datasets": {
+            "uci_phiusiil_rows": int(len(clean)),
+            "openphish_urls": int(len(openphish_list)),
+            "phishing_army_domains": int(len(phishing_army_list)),
+            "tranco_trusted_domains_indexed": int(len(trusted_domains)),
+            "augmented_legitimate_train_rows": int(len(phi_augmented_legitimate)),
+        },
         "url_only_features": FEATURE_COLUMNS,
         "feature_count": len(FEATURE_COLUMNS),
-        "positive_class": "phishing (converted from UCI label 0)",
-        "negative_class": "legitimate (converted from UCI label 1)",
+        "positive_class": "phishing",
+        "negative_class": "legitimate",
         "selected_model": best_name,
-        "model_comparison": results,
+        "model_comparison_multi_source": results,
+        "model_comparison_phiusiil": phi_results,
         "classification_report": classification_report(
-            y_test, best_predictions, target_names=["Legitimate", "Phishing"],
+            test_y_all, best_predictions, target_names=["Legitimate", "Phishing"],
             output_dict=True, zero_division=0,
         ),
-        "test_rows": int(len(y_test)),
-        "warning": "Offline dataset evaluation is not a guarantee of real-world detection performance."
+        "test_rows": int(len(test_y_all)),
+        "warning": "Offline dataset evaluation is not a guarantee of real-world detection performance.",
     }
     (REPORT_DIR / "metrics.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     fig, ax = plt.subplots(figsize=(6, 5))
     ConfusionMatrixDisplay.from_predictions(
-        y_test, best_predictions, display_labels=["Legitimate", "Phishing"],
+        test_y_all, best_predictions, display_labels=["Legitimate", "Phishing"],
         cmap="Blues", ax=ax, colorbar=False,
     )
     ax.set_title(f"Confusion Matrix — {best_name}")
@@ -214,6 +356,7 @@ def main():
 
     print("\nTraining complete.")
     print(f"Selected model: {best_name}")
+    print(f"Threat intel indexed: {len(threat_domains):,} phishing domains, {len(trusted_domains):,} trusted domains")
     print(f"Model saved: {MODEL_DIR / 'phishing_model.joblib'}")
     print(f"Metrics saved: {REPORT_DIR / 'metrics.json'}")
 
