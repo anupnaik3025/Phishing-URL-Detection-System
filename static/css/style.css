@@ -168,6 +168,7 @@ html[data-theme="light"] .topbar {
   padding: 3px 6px;
   border-radius: 4px;
   letter-spacing: 0.8px;
+  white-space: nowrap;
 }
 
 .topbar-right {
@@ -187,6 +188,7 @@ html[data-theme="light"] .topbar {
   font: 600 10px "JetBrains Mono", monospace;
   letter-spacing: 0.8px;
   color: var(--text-soft);
+  white-space: nowrap;
 }
 
 .status-pill i {
@@ -223,6 +225,7 @@ html[data-theme="light"] .topbar {
   cursor: pointer;
   display: inline-grid;
   place-items: center;
+  white-space: nowrap;
   transition: border-color 0.16s, color 0.16s;
 }
 
@@ -999,6 +1002,10 @@ footer i {
 }
 
 @media (max-width: 840px) {
+  .brand-tag {
+    display: none;
+  }
+
   .telemetry-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
