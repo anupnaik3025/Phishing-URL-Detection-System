@@ -1,6 +1,8 @@
 """Train and compare URL-only phishing classifiers."""
 from pathlib import Path
 import json
+import random
+import re
 import sys
 import joblib
 import pandas as pd
@@ -8,7 +10,11 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from sklearn.ensemble import RandomForestClassifier, ExtraTreesClassifier
+from sklearn.ensemble import (
+    ExtraTreesClassifier,
+    HistGradientBoostingClassifier,
+    RandomForestClassifier,
+)
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
@@ -25,12 +31,71 @@ DATA_PATH = ROOT / "data" / "raw" / "phiusiil.csv"
 MODEL_DIR = ROOT / "models"
 REPORT_DIR = ROOT / "reports"
 
+BENIGN_WORDS = (
+    "about", "docs", "guide", "blog", "news", "articles", "overview", "projects",
+    "python", "machine", "learning", "tutorial", "reference", "library", "questions",
+    "release", "notes", "getting", "started", "profile", "products", "catalog",
+    "research", "science", "history", "system", "detection", "analysis", "feed",
+    "models", "building", "parse", "url", "author", "engineering", "portal",
+)
+BENIGN_SUBDOMAINS = (
+    "", "", "", "docs.", "en.", "blog.", "support.", "app.", "mail.", "accounts.",
+    "colab.research.", "en.m.",
+)
+
+
 def find_column(columns, candidates):
     lookup = {str(c).strip().lower(): c for c in columns}
     for candidate in candidates:
         if candidate in lookup:
             return lookup[candidate]
     return None
+
+
+def augment_legitimate_training_urls(legitimate_urls: list[str], sample_size: int = 120_000, seed: int = 42) -> list[str]:
+    """Generate realistic path, query, and subdomain variants from legitimate training domains.
+
+    UCI PhiUSIIL stores legitimate samples exclusively as bare `https://www.<domain>` homepages.
+    Augmenting only the training split prevents models from equating any path, query, or non-www
+    domain with phishing.
+    """
+    rng = random.Random(seed)
+    sampled = rng.choices(legitimate_urls, k=sample_size)
+    augmented = []
+    for url in sampled:
+        domain = re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
+        sub = rng.choice(BENIGN_SUBDOMAINS)
+        www = "www." if (not sub and rng.random() < 0.45) else ""
+        w1, w2, w3, w4 = rng.sample(BENIGN_WORDS, 4)
+        year = rng.randint(2019, 2026)
+        item_id = rng.randint(100, 999999)
+        user_num = rng.randint(10, 9999)
+        pattern = rng.choice([
+            "",
+            f"/{w1}",
+            f"/{w1}",
+            f"/@{w1}",
+            f"/@{w1}/{w2}-{w3}-{w4}",
+            f"/{w1}/{w2}-{w3}",
+            f"/{w1}{user_num}/{w2}-{w3}-{w4}-{w1}",
+            f"/in/{w1}-{w2}",
+            f"/in/{w1}-{w2}-{w3}",
+            f"/in/{w1}-{w2}-{user_num}",
+            f"/r/{w1}",
+            f"/{year}/{rng.randint(1, 12):02d}/{w1}-{w2}",
+            f"/3/library/{w1}.{w2}.html",
+            f"/v{rng.randint(1, 4)}/api/{w1}.html",
+            f"/questions/{item_id}/{w1}-{w2}-{w3}",
+            f"/questions/{item_id}/{w1}-{w2}?page={rng.randint(1, 5)}",
+            f"/item?id={item_id}",
+            f"/search?q={w1}+{w2}",
+            f"/watch?v=dQw4w{item_id}",
+            f"/dp/{''.join(rng.choices('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', k=10))}",
+            f"/wiki/{w1.capitalize()}_{w2}",
+        ])
+        augmented.append(f"https://{sub}{www}{domain}{pattern}")
+    return augmented
+
 
 def main():
     if not DATA_PATH.exists():
@@ -53,11 +118,18 @@ def main():
     # UCI PhiUSIIL: label 1 = legitimate, 0 = phishing.
     # Convert to project convention: 1 = phishing, 0 = legitimate.
     y = (clean[label_col].astype(int) == 0).astype(int)
-    X = transform_urls(clean[url_col].tolist())
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.20, random_state=42, stratify=y
+    urls_train, urls_test, y_train, y_test = train_test_split(
+        clean[url_col].tolist(), y.tolist(), test_size=0.20, random_state=42, stratify=y
     )
+
+    legitimate_train = [u for u, label in zip(urls_train, y_train) if label == 0]
+    augmented_legitimate = augment_legitimate_training_urls(legitimate_train)
+    train_urls_balanced = urls_train + augmented_legitimate
+    y_train_balanced = y_train + [0] * len(augmented_legitimate)
+
+    print(f"Extracting features for {len(train_urls_balanced):,} training URLs and {len(urls_test):,} test URLs...")
+    X_train = transform_urls(train_urls_balanced)
+    X_test = transform_urls(urls_test)
 
     candidates = {
         "Logistic Regression": Pipeline([
@@ -72,13 +144,17 @@ def main():
             n_estimators=250, min_samples_leaf=2,
             class_weight="balanced", random_state=42, n_jobs=-1,
         ),
+        "Hist Gradient Boosting": HistGradientBoostingClassifier(
+            max_iter=300, learning_rate=0.08, max_leaf_nodes=63,
+            random_state=42,
+        ),
     }
 
     results = {}
     best_name, best_model, best_f1 = None, None, -1
     for name, model in candidates.items():
         print(f"Training {name}...")
-        model.fit(X_train, y_train)
+        model.fit(X_train, y_train_balanced)
         predictions = model.predict(X_test)
         probabilities = model.predict_proba(X_test)[:, 1] if hasattr(model, "predict_proba") else None
         metrics = {
@@ -95,6 +171,9 @@ def main():
 
     MODEL_DIR.mkdir(exist_ok=True)
     REPORT_DIR.mkdir(exist_ok=True)
+    if hasattr(best_model, "n_jobs"):
+        # Avoid thread-pool overhead and sklearn parallel warnings during single-URL web inference.
+        best_model.set_params(n_jobs=1)
     joblib.dump({
         "model": best_model,
         "feature_columns": FEATURE_COLUMNS,
@@ -107,6 +186,7 @@ def main():
     report = {
         "dataset": "UCI PhiUSIIL Phishing URL Dataset (ID 967)",
         "rows_used": int(len(clean)),
+        "augmented_legitimate_train_rows": int(len(augmented_legitimate)),
         "url_only_features": FEATURE_COLUMNS,
         "feature_count": len(FEATURE_COLUMNS),
         "positive_class": "phishing (converted from UCI label 0)",
@@ -136,6 +216,7 @@ def main():
     print(f"Selected model: {best_name}")
     print(f"Model saved: {MODEL_DIR / 'phishing_model.joblib'}")
     print(f"Metrics saved: {REPORT_DIR / 'metrics.json'}")
+
 
 if __name__ == "__main__":
     main()

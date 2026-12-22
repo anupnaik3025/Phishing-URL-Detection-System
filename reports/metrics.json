@@ -1,21 +1,19 @@
 {
   "dataset": "UCI PhiUSIIL Phishing URL Dataset (ID 967)",
   "rows_used": 235370,
+  "augmented_legitimate_train_rows": 120000,
   "url_only_features": [
     "url_length",
     "host_length",
     "path_length",
     "query_length",
-    "num_dots",
-    "num_hyphens",
-    "num_slashes",
-    "num_digits",
-    "num_letters",
-    "num_special_chars",
-    "digit_ratio",
+    "host_dots",
+    "host_hyphens",
+    "path_segments",
+    "host_digits",
+    "host_digit_ratio",
+    "path_digit_ratio",
     "special_char_ratio",
-    "dot_ratio",
-    "hyphen_ratio",
     "has_https",
     "has_ip_host",
     "has_at_symbol",
@@ -25,71 +23,78 @@
     "num_subdomains",
     "domain_length",
     "tld_length",
-    "num_query_parameters",
-    "num_equals",
-    "num_ampersands",
-    "num_underscores",
-    "num_colons",
+    "has_suspicious_tld",
+    "host_digit_letter_mix",
+    "has_brand_impersonation",
+    "host_suspicious_keywords",
+    "path_suspicious_keywords",
     "suspicious_keyword_count",
     "uses_shortener",
     "url_entropy",
     "host_entropy",
-    "has_https_text",
-    "has_login_word",
-    "has_account_word",
-    "has_verify_word"
+    "num_query_parameters",
+    "has_embedded_url_in_query",
+    "has_php_in_path",
+    "http_with_keywords"
   ],
-  "feature_count": 36,
+  "feature_count": 33,
   "positive_class": "phishing (converted from UCI label 0)",
   "negative_class": "legitimate (converted from UCI label 1)",
-  "selected_model": "Extra Trees",
+  "selected_model": "Hist Gradient Boosting",
   "model_comparison": {
     "Logistic Regression": {
-      "accuracy": 0.9947316990270638,
-      "precision": 0.9982935153583617,
-      "recall": 0.9893553521687226,
-      "f1": 0.9938043369641251,
-      "roc_auc": 0.9977386066683871
+      "accuracy": 0.9341249946892127,
+      "precision": 0.9522796190881524,
+      "recall": 0.8903700756068444,
+      "f1": 0.9202848255828899,
+      "roc_auc": 0.9618136081696645
     },
     "Random Forest": {
-      "accuracy": 0.9969834728300123,
-      "precision": 0.999799699549324,
-      "recall": 0.9931356943891763,
-      "f1": 0.9964565553725607,
-      "roc_auc": 0.9984808602239066
+      "accuracy": 0.9746994094404554,
+      "precision": 0.9901518685533613,
+      "recall": 0.950208913649025,
+      "f1": 0.9697692717719624,
+      "roc_auc": 0.9914567533955062
     },
     "Extra Trees": {
-      "accuracy": 0.9969834728300123,
-      "precision": 0.99969960949234,
-      "recall": 0.9932351770791882,
-      "f1": 0.9964569090273966,
-      "roc_auc": 0.9985046086269088
+      "accuracy": 0.9710455877979352,
+      "precision": 0.990268403704285,
+      "recall": 0.9414544369279745,
+      "f1": 0.9652446643037458,
+      "roc_auc": 0.99186584691012
+    },
+    "Hist Gradient Boosting": {
+      "accuracy": 0.9771636147342482,
+      "precision": 0.993567463816984,
+      "recall": 0.9526959808993235,
+      "f1": 0.9727025723064422,
+      "roc_auc": 0.9918644996334227
     }
   },
   "classification_report": {
     "Legitimate": {
-      "precision": 0.9949815498154981,
-      "recall": 0.9997775305895439,
-      "f1-score": 0.9973737747364527,
+      "precision": 0.9657876749289491,
+      "recall": 0.9954022988505747,
+      "f1-score": 0.9803713915313966,
       "support": 26970.0
     },
     "Phishing": {
-      "precision": 0.99969960949234,
-      "recall": 0.9932351770791882,
-      "f1-score": 0.9964569090273966,
+      "precision": 0.993567463816984,
+      "recall": 0.9526959808993235,
+      "f1-score": 0.9727025723064422,
       "support": 20104.0
     },
-    "accuracy": 0.9969834728300123,
+    "accuracy": 0.9771636147342482,
     "macro avg": {
-      "precision": 0.9973405796539191,
-      "recall": 0.996506353834366,
-      "f1-score": 0.9969153418819247,
+      "precision": 0.9796775693729666,
+      "recall": 0.9740491398749491,
+      "f1-score": 0.9765369819189194,
       "support": 47074.0
     },
     "weighted avg": {
-      "precision": 0.9969965022678758,
-      "recall": 0.9969834728300123,
-      "f1-score": 0.9969822068175406,
+      "precision": 0.9776516524070699,
+      "recall": 0.9771636147342482,
+      "f1-score": 0.9770962515029631,
       "support": 47074.0
     }
   },
