@@ -1,0 +1,3 @@
+url,note
+https://www.example.com/,Illustrative benign-looking example; not a guaranteed safe site
+http://example.com/login?verify=account,Illustrative URL pattern; not a live threat verdict

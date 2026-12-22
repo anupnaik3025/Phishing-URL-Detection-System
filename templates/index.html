@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Educational phishing URL detection using machine learning.">
+  <title>PhishGuard — URL Risk Checker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">P</span> phish<span>guard</span></a>
+    <span class="status"><i></i> ML URL ANALYSIS</span>
+  </header>
+
+  <main class="shell">
+    <section class="hero">
+      <div class="eyebrow"><span></span> CYBERSECURITY · MACHINE LEARNING</div>
+      <h1>Know before<br>you <em>click.</em></h1>
+      <p class="intro">Check a web address for suspicious URL patterns with a machine-learning classifier trained on a public phishing dataset.</p>
+    </section>
+
+    <section class="checker panel">
+      <div class="panel-heading">
+        <div><span class="step">01 / URL SCAN</span><h2>Inspect a link</h2></div>
+        <div class="shield">◇</div>
+      </div>
+      <form method="POST" action="/">
+        <label for="url">Website URL</label>
+        <div class="input-wrap"><span>↗</span><input id="url" name="url" type="text" placeholder="https://example.com/login" value="{{ submitted }}" maxlength="2048" required autocomplete="url"></div>
+        <button type="submit" {% if not model_ready %}disabled{% endif %}>Analyze URL <b>→</b></button>
+      </form>
+      {% if not model_ready %}<p class="hint warning">Model not found. Download the dataset and run <code>python train_model.py</code>.</p>{% else %}<p class="hint">Your URL is analysed as text only. The application does not open or visit it.</p>{% endif %}
+      {% if error %}<div class="message error">{{ error }}</div>{% endif %}
+      {% if result %}
+      <div class="result {% if result.is_phishing %}danger{% else %}safe{% endif %}">
+        <div class="result-icon">{% if result.is_phishing %}⚠{% else %}✓{% endif %}</div>
+        <div class="result-copy"><span class="step">ANALYSIS RESULT</span><h3>{{ result.label }}</h3><p>{% if result.is_phishing %}This URL has patterns associated with phishing in the training data. Avoid entering sensitive information.{% else %}The model did not identify strong phishing patterns in this URL. This does not guarantee that the site is safe.{% endif %}</p></div>
+        {% if result.confidence is not none %}<div class="confidence"><strong>{{ result.confidence }}%</strong><span>model confidence</span></div>{% endif %}
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="feature-row">
+      <article><span class="feature-icon">⌁</span><h3>URL features</h3><p>Examines length, symbols, host structure, tokens and text patterns.</p></article>
+      <article><span class="feature-icon">◈</span><h3>ML classification</h3><p>Uses a trained Scikit-learn model selected through test-set evaluation.</p></article>
+      <article><span class="feature-icon">◎</span><h3>Privacy minded</h3><p>No DNS lookup, page fetch, or URL navigation is performed.</p></article>
+    </section>
+
+    <section class="notice"><b>Research prototype</b><p>This educational tool can make mistakes. URL-only analysis cannot inspect page content or current domain reputation. Do not rely on it as your only security protection.</p></section>
+  </main>
+  <footer><span>PHISHGUARD <i>·</i> STUDENT ML PROJECT</span><span>Built with Python + Flask + Scikit-learn</span></footer>
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

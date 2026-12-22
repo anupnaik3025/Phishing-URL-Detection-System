@@ -1,0 +1,98 @@
+{
+  "dataset": "UCI PhiUSIIL Phishing URL Dataset (ID 967)",
+  "rows_used": 235370,
+  "url_only_features": [
+    "url_length",
+    "host_length",
+    "path_length",
+    "query_length",
+    "num_dots",
+    "num_hyphens",
+    "num_slashes",
+    "num_digits",
+    "num_letters",
+    "num_special_chars",
+    "digit_ratio",
+    "special_char_ratio",
+    "dot_ratio",
+    "hyphen_ratio",
+    "has_https",
+    "has_ip_host",
+    "has_at_symbol",
+    "has_double_slash_in_path",
+    "has_percent_encoding",
+    "has_port",
+    "num_subdomains",
+    "domain_length",
+    "tld_length",
+    "num_query_parameters",
+    "num_equals",
+    "num_ampersands",
+    "num_underscores",
+    "num_colons",
+    "suspicious_keyword_count",
+    "uses_shortener",
+    "url_entropy",
+    "host_entropy",
+    "has_https_text",
+    "has_login_word",
+    "has_account_word",
+    "has_verify_word"
+  ],
+  "feature_count": 36,
+  "positive_class": "phishing (converted from UCI label 0)",
+  "negative_class": "legitimate (converted from UCI label 1)",
+  "selected_model": "Extra Trees",
+  "model_comparison": {
+    "Logistic Regression": {
+      "accuracy": 0.9947316990270638,
+      "precision": 0.9982935153583617,
+      "recall": 0.9893553521687226,
+      "f1": 0.9938043369641251,
+      "roc_auc": 0.9977386066683871
+    },
+    "Random Forest": {
+      "accuracy": 0.9969834728300123,
+      "precision": 0.999799699549324,
+      "recall": 0.9931356943891763,
+      "f1": 0.9964565553725607,
+      "roc_auc": 0.9984808602239066
+    },
+    "Extra Trees": {
+      "accuracy": 0.9969834728300123,
+      "precision": 0.99969960949234,
+      "recall": 0.9932351770791882,
+      "f1": 0.9964569090273966,
+      "roc_auc": 0.9985046086269088
+    }
+  },
+  "classification_report": {
+    "Legitimate": {
+      "precision": 0.9949815498154981,
+      "recall": 0.9997775305895439,
+      "f1-score": 0.9973737747364527,
+      "support": 26970.0
+    },
+    "Phishing": {
+      "precision": 0.99969960949234,
+      "recall": 0.9932351770791882,
+      "f1-score": 0.9964569090273966,
+      "support": 20104.0
+    },
+    "accuracy": 0.9969834728300123,
+    "macro avg": {
+      "precision": 0.9973405796539191,
+      "recall": 0.996506353834366,
+      "f1-score": 0.9969153418819247,
+      "support": 47074.0
+    },
+    "weighted avg": {
+      "precision": 0.9969965022678758,
+      "recall": 0.9969834728300123,
+      "f1-score": 0.9969822068175406,
+      "support": 47074.0
+    }
+  },
+  "test_rows": 47074,
+  "warning": "Offline dataset evaluation is not a guarantee of real-world detection performance."
+}

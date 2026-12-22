@@ -1,0 +1,12 @@
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+instance/
+models/*.joblib
+models/*.json
+data/raw/*.csv
+data/processed/*.csv
+.DS_Store
+.env
