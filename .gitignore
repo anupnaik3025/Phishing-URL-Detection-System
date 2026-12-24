@@ -4,7 +4,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 instance/
-models/*.joblib
 models/*.json
 data/raw/*.csv
 data/raw/*.txt

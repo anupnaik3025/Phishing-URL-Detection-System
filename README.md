@@ -74,9 +74,9 @@ On the **47,074-row UCI PhiUSIIL** test split alone, **Hist Gradient Boosting** 
 
 ### 1. Requirements
 - Python **3.10** or newer
-- Internet connection for the one-time dataset & threat-feed download
+- No separate dataset download or training step is required to run the app — the pre-trained model (`models/phishing_model.joblib`) and a self-bootstrapping inbuilt AI engine (`inbuilt_ai.py`) are included directly in the repository.
 
-### 2. Clone & Install Dependencies
+### 2. Clone, Install & Run Immediately
 
 ```bash
 git clone https://github.com/anupnaik3025/Phishing-URL-Detection-System.git
@@ -95,31 +95,10 @@ Activate the virtual environment:
   source venv/bin/activate
   ```
 
-Install packages:
+Install packages and start the app:
 
 ```bash
 pip install -r requirements.txt
-```
-
-### 3. Download Datasets & Threat Feeds
-
-```bash
-python download_dataset.py
-```
-
-This fetches UCI PhiUSIIL (ID `967`), OpenPhish, PhishingArmy, and Tranco Top 1M into `data/raw/` (gitignored). Pass `--refresh` to force re-downloading cached CSV datasets.
-
-### 4. Train the Model
-
-```bash
-python train_model.py
-```
-
-This runs feature extraction, compares all four classifiers, saves the compressed model + intelligence bundle to `models/phishing_model.joblib`, and writes evaluation reports to `reports/`.
-
-### 5. Run the Web Application
-
-```bash
 python app.py
 ```
 
@@ -128,6 +107,15 @@ Open **`http://127.0.0.1:5000`** in your browser. If port `5000` is already in u
 ```bash
 python -m flask --app app run --port 5001 --debug
 ```
+
+### 3. (Optional) Refresh Live Threat Feeds & Retrain From Scratch
+
+```bash
+python download_dataset.py
+python train_model.py
+```
+
+`download_dataset.py` fetches fresh UCI PhiUSIIL (ID `967`), OpenPhish, PhishingArmy, and Tranco Top 1M data into `data/raw/` (gitignored). `train_model.py` retrains all four classifiers, updates `models/phishing_model.joblib`, and regenerates `reports/`. If `models/phishing_model.joblib` is ever removed or loaded under an incompatible Python/`scikit-learn` version, `inbuilt_ai.py` automatically builds a working AI classifier from `data/inbuilt_corpus.json.gz` at startup.
 
 ---
 
@@ -198,17 +186,20 @@ Covers URL feature extraction (`tests/test_features.py`) and syntax-error, typos
 
 ```text
 Phishing-URL-Detection-System/
-├── app.py                   # Flask web server & JSON API
+├── app.py                   # Flask web server, auto inbuilt-AI loader & JSON API
+├── inbuilt_ai.py            # Self-contained fallback AI engine (zero external setup)
 ├── url_analyzer.py          # Syntax checks, typosquat/homograph radar, threat intel & scoring
 ├── feature_extractor.py     # 38 deterministic URL-string features
-├── download_dataset.py      # Downloads UCI PhiUSIIL, OpenPhish, PhishingArmy & Tranco Top 1M
-├── train_model.py           # Multi-source dataset balancing, training & evaluation
+├── download_dataset.py      # Optional: refreshes UCI PhiUSIIL, OpenPhish, PhishingArmy & Tranco
+├── train_model.py           # Optional: retrains models & updates bundled intelligence
 ├── requirements.txt         # Python dependencies
 ├── PROJECT_INFO.md          # Engineering & dataset notes
 ├── data/
-│   ├── raw/                 # Downloaded datasets & feeds (gitignored)
+│   ├── raw/                 # Optional large raw downloads (gitignored)
+│   ├── inbuilt_corpus.json.gz # Compact 4,000-URL fallback training corpus
 │   └── sample_urls.csv      # Illustrative example URLs
-├── models/                  # Trained model & threat-intel bundle (gitignored)
+├── models/
+│   └── phishing_model.joblib # Bundled pre-trained model + threat/trusted domain index
 ├── reports/
 │   ├── confusion_matrix.png # Held-out multi-source confusion matrix
 │   └── metrics.json         # Evaluation metrics & feature list
@@ -218,7 +209,7 @@ Phishing-URL-Detection-System/
 ├── templates/
 │   └── index.html           # Plain-language security scanner interface
 └── tests/
-    ├── test_analyzer.py     # Link diagnostics & threat-intel tests
+    ├── test_analyzer.py     # Link diagnostics, inbuilt AI & threat-intel tests
     └── test_features.py     # Feature extractor unit tests
 ```
 

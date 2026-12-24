@@ -1,5 +1,6 @@
 import unittest
 from feature_extractor import FEATURE_COLUMNS
+from inbuilt_ai import build_inbuilt_bundle
 from url_analyzer import analyze_url
 
 
@@ -66,6 +67,14 @@ class UrlAnalyzerTests(unittest.TestCase):
         self.assertFalse(clean["is_phishing"])
         self.assertTrue(clean["is_valid"])
         self.assertEqual(clean["risk_level"], "safe")
+
+    def test_inbuilt_ai_runs_without_external_joblib(self):
+        bundle = build_inbuilt_bundle()
+        self.assertEqual(bundle["source"], "inbuilt")
+        safe_res = analyze_url("https://www.google.com/", bundle)
+        phish_res = analyze_url("http://paypa1-secure-login.com/update", bundle)
+        self.assertFalse(safe_res["is_phishing"])
+        self.assertTrue(phish_res["is_phishing"])
 
 
 if __name__ == "__main__":

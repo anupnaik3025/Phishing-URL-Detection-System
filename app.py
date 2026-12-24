@@ -1,8 +1,10 @@
 """Flask interface for URL threat analysis, link-error diagnostics, and ML classification."""
 from pathlib import Path
 import json
+import os
 import joblib
 from flask import Flask, render_template, request, jsonify
+from inbuilt_ai import build_inbuilt_bundle
 from url_analyzer import analyze_url
 
 ROOT = Path(__file__).resolve().parent
@@ -14,22 +16,28 @@ app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
 
 def load_bundle():
-    if not MODEL_PATH.exists():
-        return None
-    return joblib.load(MODEL_PATH)
+    """Load pre-trained model bundle, or build the inbuilt AI automatically if missing/incompatible."""
+    if MODEL_PATH.exists():
+        try:
+            loaded = joblib.load(MODEL_PATH)
+            if isinstance(loaded, dict) and "model" in loaded:
+                return loaded
+        except Exception:
+            pass
+    return build_inbuilt_bundle()
 
 
 def load_engine_stats(loaded_bundle):
     intel = loaded_bundle or {}
     stats = {
-        "model_name": intel.get("model_name", "Not Loaded"),
+        "model_name": intel.get("model_name", "Inbuilt AI"),
         "feature_count": len(intel.get("feature_columns", ())),
         "threat_domains": len(intel.get("threat_domains", ())),
         "trusted_domains": len(intel.get("trusted_domains", ())),
         "accuracy_pct": None,
         "precision_pct": None,
     }
-    if METRICS_PATH.exists():
+    if intel.get("source") != "inbuilt" and METRICS_PATH.exists():
         try:
             metrics = json.loads(METRICS_PATH.read_text(encoding="utf-8"))
             selected = metrics.get("selected_model") or stats["model_name"]
@@ -105,4 +113,6 @@ def health():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    host = "0.0.0.0" if "PORT" in os.environ else "127.0.0.1"
+    app.run(host=host, port=port, debug=("PORT" not in os.environ))
