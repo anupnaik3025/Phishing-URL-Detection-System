@@ -11,6 +11,16 @@ Built with a dark Matrix-inspired interface and **plain-English explanations**, 
 
 ---
 
+## Live Working Preview
+
+### Safe Link Inspection (`Looks Safe`)
+![PhishGuard Safe URL Inspection](docs/preview-safe.png)
+
+### Phishing & Fake Lookalike Detection (`Unsafe — Likely Scam or Phishing Link`)
+![PhishGuard Phishing Detection and Diagnostics](docs/preview-phishing.png)
+
+---
+
 ## Key Capabilities
 
 ### 1. Link Error & Broken-URL Diagnostics
@@ -198,6 +208,9 @@ Phishing-URL-Detection-System/
 │   ├── raw/                 # Optional large raw downloads (gitignored)
 │   ├── inbuilt_corpus.json.gz # Compact 4,000-URL fallback training corpus
 │   └── sample_urls.csv      # Illustrative example URLs
+├── docs/
+│   ├── preview-safe.png     # Live UI screenshot: safe link inspection
+│   └── preview-phishing.png # Live UI screenshot: fake lookalike detection & errors
 ├── models/
 │   └── phishing_model.joblib # Bundled pre-trained model + threat/trusted domain index
 ├── reports/
