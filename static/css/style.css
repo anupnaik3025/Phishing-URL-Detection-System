@@ -601,6 +601,25 @@ input::placeholder {
   color: var(--amber);
 }
 
+.live-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 13px;
+  font: 500 11.5px "DM Sans", sans-serif;
+  letter-spacing: 0;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.live-toggle input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--neon);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 .hint.warning {
   margin-top: 14px;
   font: 500 12px "JetBrains Mono", monospace;

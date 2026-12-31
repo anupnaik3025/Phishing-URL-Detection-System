@@ -76,6 +76,11 @@ class UrlAnalyzerTests(unittest.TestCase):
         self.assertFalse(safe_res["is_phishing"])
         self.assertTrue(phish_res["is_phishing"])
 
+    def test_live_check_skips_private_ip_for_ssrf_safety(self):
+        bundle = DummyBundle.build(0.95)
+        res = analyze_url("http://127.0.0.1/login", bundle, live_check=True)
+        self.assertTrue(any("Local Address" in f["category"] for f in res["findings"]))
+
 
 if __name__ == "__main__":
     unittest.main()

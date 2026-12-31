@@ -65,18 +65,20 @@ def validate_url(value):
     return value, None
 
 
-def predict_url(url):
-    return analyze_url(url, bundle)
+def predict_url(url, live_check=False):
+    return analyze_url(url, bundle, live_check=live_check)
 
 
 @app.route("/", methods=["GET", "POST"])
 def index():
     result, error, submitted = None, None, ""
+    live_check = False
     if request.method == "POST":
+        live_check = request.form.get("live_check") == "1"
         submitted, error = validate_url(request.form.get("url"))
         if not error:
             try:
-                result = predict_url(submitted)
+                result = predict_url(submitted, live_check=live_check)
             except RuntimeError as exc:
                 error = str(exc)
     return render_template(
@@ -84,6 +86,7 @@ def index():
         result=result,
         error=error,
         submitted=submitted or "",
+        live_check=live_check,
         model_ready=bundle is not None,
         stats=engine_stats,
     )
@@ -95,8 +98,9 @@ def api_predict():
     url, error = validate_url(payload.get("url"))
     if error:
         return jsonify({"error": error}), 400
+    live_check = bool(payload.get("live_check", False))
     try:
-        return jsonify({"url": url, **predict_url(url)})
+        return jsonify({"url": url, **predict_url(url, live_check=live_check)})
     except RuntimeError as exc:
         return jsonify({"error": str(exc)}), 503
 

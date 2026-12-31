@@ -118,6 +118,11 @@
           <button type="button" class="sample-chip chip-danger" data-url="https://example.org/search?q=&lt;script&gt;alert(1)&lt;/script&gt;">Hacker Code (&lt;script&gt;)</button>
           <button type="button" class="sample-chip chip-warn" data-url="https://example.com:99999/test">Broken Link (Bad Port)</button>
         </div>
+
+        <label class="live-toggle">
+          <input type="checkbox" name="live_check" value="1" {% if live_check %}checked{% endif %}>
+          <span>Deep Live Check: also verify website DNS existence, SSL certificate &amp; redirects online (optional)</span>
+        </label>
       </form>
 
       {% if not model_ready %}

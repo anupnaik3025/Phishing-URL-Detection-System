@@ -21,6 +21,10 @@ SUSPICIOUS_TLDS = {
     "online", "shop", "fun", "live", "pw", "vip", "page", "info", "ru",
     "surf", "cyou", "rest", "cam", "monster",
 }
+TRUSTED_TLDS = {
+    "edu", "gov", "mil",
+}
+TRUSTED_MULTI_TLDS = (".ac.uk", ".gov.uk", ".edu.au", ".gov.au", ".gc.ca", ".gob.mx")
 PAYLOAD_EXTENSIONS = (
     ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr", ".msi",
     ".apk", ".dll", ".sh", ".jar", ".hta", ".iso", ".dmg", ".lnk",
@@ -32,7 +36,10 @@ INJECTION_PATTERNS = (
 FREE_HOSTING_SUFFIXES = (
     ".workers.dev", ".pages.dev", ".s3-website", ".firebaseapp.com",
     ".web.app", ".duckdns.org", ".ngrok.io", ".ngrok-free.app",
-    ".trycloudflare.com", ".weebly.com", ".000webhostapp.com",
+    ".trycloudflare.com", ".weebly.com", ".weeblysite.com",
+    ".000webhostapp.com", ".wixsite.com", ".myportfolio.com",
+    ".blogspot.com", ".godaddysites.com", ".canva.site",
+    ".carrd.co", ".start.page", ".herokuapp.com",
 )
 OFFICIAL_BRAND_DOMAINS = {
     "paypal": ("paypal.com", "paypal.me"),
@@ -65,6 +72,27 @@ CONFUSABLE_CHARS = str.maketrans({
     "α": "a", "ο": "o", "ε": "e", "ρ": "p", "ι": "i", "ν": "v",
 })
 ZERO_WIDTH_CHARS = ("\u200b", "\u200c", "\u200d", "\ufeff", "\u2060")
+
+
+def _max_consonant_run(text: str) -> int:
+    """Return longest consecutive ASCII consonant streak (high in random/DGA slugs)."""
+    best = 0
+    run = 0
+    vowels = set("aeiou")
+    for ch in text.lower():
+        if "a" <= ch <= "z" and ch not in vowels:
+            run += 1
+            if run > best:
+                best = run
+        else:
+            run = 0
+    return best
+
+
+def canonical_url_text(raw_url: str) -> str:
+    """Return canonical lowercase host+path+query text for character n-gram modeling."""
+    info = safe_urlsplit(raw_url)
+    return (info["host_no_www"] + info["path"] + ("?" + info["query"] if info["query"] else "")).lower()
 
 
 def _entropy(value: str) -> float:
@@ -242,6 +270,15 @@ def extract_url_features(raw_url: str) -> dict[str, float]:
     has_payload_ext = float(any(path.lower().endswith(ext) or (ext + "?") in full_lower for ext in PAYLOAD_EXTENSIONS))
     has_injection = float(any(pat in full_lower for pat in INJECTION_PATTERNS))
     has_free_host = float(any(host_no_www.endswith(suffix) or suffix in host_no_www for suffix in FREE_HOSTING_SUFFIXES))
+    has_trusted_tld = float(
+        tld in TRUSTED_TLDS or any(host_no_www.endswith(suffix) for suffix in TRUSTED_MULTI_TLDS)
+    )
+    host_alpha = [ch for ch in domain_without_tld.lower() if ch.isalpha()]
+    host_vowels = sum(ch in "aeiou" for ch in host_alpha)
+    host_vowel_ratio = (host_vowels / len(host_alpha)) if host_alpha else 0.0
+    max_cons_host = float(_max_consonant_run(domain_without_tld))
+    max_cons_path = float(_max_consonant_run(path))
+    has_fragment = float("#" in original)
 
     return {
         "url_length": float(len(canonical)),
@@ -265,6 +302,7 @@ def extract_url_features(raw_url: str) -> dict[str, float]:
         "domain_length": float(len(domain_without_tld)),
         "tld_length": float(len(tld)),
         "has_suspicious_tld": float(tld in SUSPICIOUS_TLDS),
+        "has_trusted_tld": has_trusted_tld,
         "host_digit_letter_mix": float(digit_letter_mix),
         "has_brand_impersonation": float(brand_impersonation),
         "host_suspicious_keywords": float(host_keywords),
@@ -273,6 +311,9 @@ def extract_url_features(raw_url: str) -> dict[str, float]:
         "uses_shortener": float(host_no_www in SHORTENERS),
         "url_entropy": float(_entropy(canonical)),
         "host_entropy": float(_entropy(host_no_www)),
+        "host_vowel_ratio": float(host_vowel_ratio),
+        "max_consonant_run_host": max_cons_host,
+        "max_consonant_run_path": max_cons_path,
         "num_query_parameters": float(query.count("&") + (1 if query else 0)),
         "has_embedded_url_in_query": embedded_url,
         "has_php_in_path": float(".php" in path.lower()),
@@ -282,6 +323,7 @@ def extract_url_features(raw_url: str) -> dict[str, float]:
         "has_payload_extension": has_payload_ext,
         "has_injection_pattern": has_injection,
         "has_free_hosting": has_free_host,
+        "has_fragment": has_fragment,
     }
 
 

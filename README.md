@@ -32,17 +32,21 @@ Built with a dark Matrix-inspired interface and **plain-English explanations**, 
 - **Homograph & Punycode spoofing:** Detects `xn--` Punycode domains and Cyrillic/Greek lookalike characters (for example, `аpple.com` with a Cyrillic `а`).
 - **Hacker & malware indicators:** Flags raw IP hosts, `@` authority redirect tricks, `//` path redirects, nested redirect URLs in query strings, executable payload extensions (`.exe`, `.apk`, `.ps1`, `.bat`, etc.), and XSS/SQLi/traversal signatures (`<script>`, `union select`, `../`, `%00`).
 
-### 3. Multi-Source Machine Learning + Offline Threat Intelligence
-- Combines **38 deterministic URL-string features** (`feature_extractor.py`) with a **Hist Gradient Boosting** classifier (`train_model.py`) trained across four real-world datasets:
+### 3. Hybrid Multi-Source Machine Learning + Offline Threat Intelligence
+- Combines **43 deterministic URL-string features** (`feature_extractor.py`) via **Hist Gradient Boosting** with a **3–5 Character N-Gram TF-IDF + Logistic (`SGDClassifier`)** text model (`train_model.py`, late-fusion ensemble) trained across four real-world datasets:
   - **UCI PhiUSIIL** (`235,795` raw rows / `235,370` cleaned unique URLs)
   - **OpenPhish** (`300` active community phishing URLs)
   - **PhishingArmy** (`149,057` community phishing domains)
   - **Tranco Top 1M** (`1,000,000` ranked legitimate domains, top `49,988` indexed locally)
 - Eliminates bare-homepage dataset bias by augmenting only the legitimate training split with realistic path, query, and subdomain variants while evaluating strictly on untouched held-out test splits.
 
-### 4. Accessible Cyber UI & JSON API
+### 4. Optional SSRF-Safe Deep Live Check (DNS, SSL & Redirects)
+- **Offline by default:** URL inspection never touches the target domain unless you explicitly check **"Deep Live Check"** in the UI (or pass `"live_check": true` to `/api/predict`).
+- **Live verification (`live_inspector.py`):** Resolves DNS (blocking private, loopback, link-local, and reserved IPs against SSRF), inspects TLS/SSL certificate validity (including newly issued `<= 14`-day certificates often used in throwaway campaigns), and safely follows up to 3 `HEAD` redirects to re-scan final landing URLs.
+
+### 5. Accessible Cyber UI & JSON API
 - **Plain-English diagnostics:** Clear risk rings (`0–100`), human-readable verdicts (`Looks Safe`, `Suspicious`, `Unsafe — Likely Scam or Phishing Link`, `Broken or Invalid Link`), `WHAT WE FOUND`, and `LINK PARTS EXPLAINED`.
-- **Interactive controls:** One-click sample test buttons, `Clear` button, `Copy Report`, `Effects: On/Off` toggle for the animated Matrix canvas, and Dark/Light mode toggle.
+- **Interactive controls:** One-click sample test buttons, optional `Deep Live Check` toggle, `Clear` button, `Copy Report`, `Effects: On/Off` toggle for the animated Matrix canvas, and Dark/Light mode toggle.
 - **REST API:** Clean `/api/predict` and `/health` JSON endpoints.
 
 ---
@@ -55,7 +59,8 @@ Submitted URL
    ├─► 1. Syntax & Protocol Validator     ──► Bad ports, broken IPs, spaces, dangerous schemes
    ├─► 2. Homograph & Typosquatting Check  ──► Punycode, Cyrillic/Greek spoofs, 1-edit brand lookalikes
    ├─► 3. Threat-Intel & Hacker Scanner    ──► 149K+ phishing domains, .exe/.ps1 payloads, XSS/SQLi, '@' tricks
-   └─► 4. 38-Feature ML Classifier         ──► Hist Gradient Boosting probability score
+   ├─► 4. Hybrid AI Ensemble               ──► 43-Feature Hist Gradient Boosting + 3–5 Char-NGram TF-IDF
+   └─► 5. Optional Live Check (Opt-In)     ──► SSRF-safe DNS lookup, SSL cert age check & HEAD redirects
                                                     │
                                                     ▼
                      Unified Risk Score (0–100), Verdict, Plain-English Findings & Link Breakdown
@@ -69,12 +74,13 @@ All models are trained and evaluated in `train_model.py` on **65,134** untouched
 
 | Model | Multi-Source Accuracy | Precision | Recall | F1 Score | ROC-AUC |
 | --- | :---: | :---: | :---: | :---: | :---: |
-| **Hist Gradient Boosting** *(Selected)* | **97.70%** | **99.48%** | **95.18%** | **0.9728** | **0.9914** |
-| Random Forest | 97.49% | 99.02% | 95.14% | 0.9704 | 0.9908 |
-| Extra Trees | 97.21% | 99.02% | 94.49% | 0.9670 | 0.9915 |
-| Logistic Regression | 95.21% | 98.09% | 90.68% | 0.9424 | 0.9728 |
+| **Hybrid (Hist Gradient Boosting + Char-NGram)** *(Selected)* | **98.07%** | **99.65%** | **95.87%** | **0.9773** | **0.9959** |
+| Hist Gradient Boosting | 97.95% | 99.64% | 95.61% | 0.9758 | 0.9925 |
+| Random Forest | 97.06% | 99.82% | 93.37% | 0.9649 | 0.9916 |
+| Extra Trees | 96.14% | 99.91% | 91.15% | 0.9533 | 0.9901 |
+| Logistic Regression | 95.64% | 98.88% | 90.94% | 0.9474 | 0.9768 |
 
-On the **47,074-row UCI PhiUSIIL** test split alone, **Hist Gradient Boosting** achieves **97.70% accuracy**, **99.50% precision**, **95.10% recall**, **0.9725 F1**, and **0.9917 ROC-AUC**. Full metrics are saved in [`reports/metrics.json`](reports/metrics.json).
+On the **47,074-row UCI PhiUSIIL** test split alone, **Hybrid (Hist Gradient Boosting + Char-NGram)** achieves **98.15% accuracy**, **99.81% precision**, **95.84% recall**, **0.9778 F1**, and **0.9967 ROC-AUC**. Full metrics are saved in [`reports/metrics.json`](reports/metrics.json).
 
 ![Confusion Matrix](reports/confusion_matrix.png)
 
@@ -125,19 +131,20 @@ python download_dataset.py
 python train_model.py
 ```
 
-`download_dataset.py` fetches fresh UCI PhiUSIIL (ID `967`), OpenPhish, PhishingArmy, and Tranco Top 1M data into `data/raw/` (gitignored). `train_model.py` retrains all four classifiers, updates `models/phishing_model.joblib`, and regenerates `reports/`. If `models/phishing_model.joblib` is ever removed or loaded under an incompatible Python/`scikit-learn` version, `inbuilt_ai.py` automatically builds a working AI classifier from `data/inbuilt_corpus.json.gz` at startup.
+`download_dataset.py` fetches fresh UCI PhiUSIIL (ID `967`), OpenPhish, PhishingArmy, and Tranco Top 1M data into `data/raw/` (gitignored). `train_model.py` evaluates base classifiers plus the Hybrid Char-NGram ensemble, updates `models/phishing_model.joblib`, and regenerates `reports/`. If `models/phishing_model.joblib` is ever removed or loaded under an incompatible Python/`scikit-learn` version, `inbuilt_ai.py` automatically builds a working AI classifier from `data/inbuilt_corpus.json.gz` at startup.
 
 ---
 
 ## API Reference
 
 ### `POST /api/predict`
-Analyzes a URL offline and returns the risk verdict, score, findings, and parsed anatomy.
+Analyzes a URL offline by default (or performs SSRF-safe live DNS, TLS/SSL certificate, and `HEAD` redirect checks when `"live_check": true` is passed) and returns the risk verdict, score, findings, and parsed anatomy.
 
 **Request:**
 ```json
 {
-  "url": "https://arnazon.com/login"
+  "url": "https://arnazon.com/login",
+  "live_check": false
 }
 ```
 
@@ -199,7 +206,8 @@ Phishing-URL-Detection-System/
 ├── app.py                   # Flask web server, auto inbuilt-AI loader & JSON API
 ├── inbuilt_ai.py            # Self-contained fallback AI engine (zero external setup)
 ├── url_analyzer.py          # Syntax checks, typosquat/homograph radar, threat intel & scoring
-├── feature_extractor.py     # 38 deterministic URL-string features
+├── live_inspector.py        # Optional SSRF-safe DNS, SSL/TLS cert & HEAD redirect checker
+├── feature_extractor.py     # 43 deterministic URL-string features
 ├── download_dataset.py      # Optional: refreshes UCI PhiUSIIL, OpenPhish, PhishingArmy & Tranco
 ├── train_model.py           # Optional: retrains models & updates bundled intelligence
 ├── requirements.txt         # Python dependencies

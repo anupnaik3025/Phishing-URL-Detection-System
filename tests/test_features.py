@@ -36,6 +36,14 @@ class FeatureExtractorTests(unittest.TestCase):
         self.assertEqual(extract_url_features("https://medium.com/@author/post")["has_at_symbol"], 0.0)
         self.assertEqual(extract_url_features("https://google.com@evil.com/login")["has_at_symbol"], 1.0)
 
+    def test_trusted_tld_and_consonant_run_features(self):
+        self.assertEqual(extract_url_features("https://library.vanderbilt.edu")["has_trusted_tld"], 1.0)
+        self.assertEqual(extract_url_features("https://www.cancer.gov")["has_trusted_tld"], 1.0)
+        self.assertGreaterEqual(
+            extract_url_features("https://example.com/vdjvdjvndjnvjdn.html")["max_consonant_run_path"],
+            10.0,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

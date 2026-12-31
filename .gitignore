@@ -11,3 +11,4 @@ data/raw/*.zip
 data/processed/*.csv
 .DS_Store
 .env
+*.mp4

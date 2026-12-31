@@ -1,10 +1,12 @@
-"""Train and compare URL-only phishing classifiers across multi-source datasets."""
+"""Train and compare stacked URL-only phishing classifiers across multi-source datasets."""
 from pathlib import Path
+import inspect
 import json
 import random
 import re
 import sys
 import joblib
+import numpy as np
 import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
@@ -15,7 +17,8 @@ from sklearn.ensemble import (
     HistGradientBoostingClassifier,
     RandomForestClassifier,
 )
-from sklearn.linear_model import LogisticRegression
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression, SGDClassifier
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
     roc_auc_score, classification_report, ConfusionMatrixDisplay,
@@ -24,7 +27,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from feature_extractor import FEATURE_COLUMNS, safe_urlsplit, transform_urls
+from feature_extractor import FEATURE_COLUMNS, canonical_url_text, safe_urlsplit, transform_urls
 
 ROOT = Path(__file__).resolve().parent
 RAW_DIR = ROOT / "data" / "raw"
@@ -44,12 +47,19 @@ BENIGN_WORDS = (
 )
 BENIGN_SUBDOMAINS = (
     "", "", "", "docs.", "en.", "blog.", "support.", "app.", "mail.", "accounts.",
-    "colab.research.", "en.m.",
+    "library.", "research.", "portal.", "colab.research.", "en.m.",
 )
 PHISH_SAMPLE_PATHS = (
     "", "/", "/login", "/signin", "/verify/account", "/secure/update",
     "/auth/confirm.php", "/portal/billing/password", "/webscr?cmd=_login",
 )
+
+
+def _make_logistic_regression(c_value: float = 1.0, **kwargs) -> LogisticRegression:
+    params = inspect.signature(LogisticRegression).parameters
+    if "alpha" in params:
+        return LogisticRegression(alpha=1.0 / c_value, **kwargs)
+    return LogisticRegression(C=c_value, **kwargs)
 
 
 def find_column(columns, candidates):
@@ -259,25 +269,50 @@ def main():
         f"Extracting features for {len(train_urls_all):,} training URLs "
         f"and {len(test_urls_all):,} held-out test URLs ({len(phi_test_u):,} PhiUSIIL + {len(extra_test_u):,} multi-source)..."
     )
+    train_y_arr = np.array(train_y_all)
+    train_texts = [canonical_url_text(u) for u in train_urls_all]
+    phi_test_texts = [canonical_url_text(u) for u in phi_test_u]
+    all_test_texts = [canonical_url_text(u) for u in test_urls_all]
+
+    print("Training character n-gram TF-IDF classifier...")
+    text_vectorizer = TfidfVectorizer(
+        analyzer="char_wb",
+        ngram_range=(3, 5),
+        min_df=5,
+        max_features=35_000,
+        sublinear_tf=True,
+        dtype=np.float32,
+    )
+    X_tfidf_train = text_vectorizer.fit_transform(train_texts)
+    X_tfidf_phi = text_vectorizer.transform(phi_test_texts)
+    X_tfidf_all = text_vectorizer.transform(all_test_texts)
+
+    text_clf = SGDClassifier(loss="log_loss", alpha=1e-5, max_iter=50, tol=1e-3, random_state=42)
+    text_clf.fit(X_tfidf_train, train_y_arr)
+    char_prob_phi = text_clf.predict_proba(X_tfidf_phi)[:, 1]
+    char_prob_all = text_clf.predict_proba(X_tfidf_all)[:, 1]
+
     X_train = transform_urls(train_urls_all)
     X_test_phi = transform_urls(phi_test_u)
     X_test_all = transform_urls(test_urls_all)
+    full_feature_columns = list(X_train.columns)
+    text_weight = 0.25
 
     candidates = {
         "Logistic Regression": Pipeline([
             ("scaler", StandardScaler()),
-            ("model", LogisticRegression(max_iter=1200, class_weight="balanced")),
+            ("model", _make_logistic_regression(1.0, max_iter=1200, class_weight="balanced")),
         ]),
         "Random Forest": RandomForestClassifier(
-            n_estimators=220, max_depth=None, min_samples_leaf=2,
-            class_weight="balanced_subsample", random_state=42, n_jobs=-1,
+            n_estimators=150, max_depth=24, min_samples_leaf=2,
+            random_state=42, n_jobs=-1,
         ),
         "Extra Trees": ExtraTreesClassifier(
-            n_estimators=220, min_samples_leaf=2,
-            class_weight="balanced", random_state=42, n_jobs=-1,
+            n_estimators=150, max_depth=24, min_samples_leaf=2,
+            random_state=42, n_jobs=-1,
         ),
         "Hist Gradient Boosting": HistGradientBoostingClassifier(
-            max_iter=300, learning_rate=0.08, max_leaf_nodes=63,
+            max_iter=420, learning_rate=0.07, max_leaf_nodes=95,
             random_state=42,
         ),
     }
@@ -297,6 +332,37 @@ def main():
         if metrics_all["f1"] > best_f1:
             best_name, best_model, best_f1 = name, model, metrics_all["f1"]
 
+    # Evaluate late-fusion blend of best tabular model + character n-gram classifier
+    if hasattr(best_model, "predict_proba"):
+        blend_prob_all = (1.0 - text_weight) * best_model.predict_proba(X_test_all)[:, 1] + text_weight * char_prob_all
+        blend_prob_phi = (1.0 - text_weight) * best_model.predict_proba(X_test_phi)[:, 1] + text_weight * char_prob_phi
+        blend_pred_all = (blend_prob_all >= 0.5).astype(int)
+        blend_pred_phi = (blend_prob_phi >= 0.5).astype(int)
+        blend_metrics_all = {
+            "accuracy": float(accuracy_score(test_y_all, blend_pred_all)),
+            "precision": float(precision_score(test_y_all, blend_pred_all, zero_division=0)),
+            "recall": float(recall_score(test_y_all, blend_pred_all, zero_division=0)),
+            "f1": float(f1_score(test_y_all, blend_pred_all, zero_division=0)),
+            "roc_auc": float(roc_auc_score(test_y_all, blend_prob_all)),
+        }
+        blend_metrics_phi = {
+            "accuracy": float(accuracy_score(phi_test_y, blend_pred_phi)),
+            "precision": float(precision_score(phi_test_y, blend_pred_phi, zero_division=0)),
+            "recall": float(recall_score(phi_test_y, blend_pred_phi, zero_division=0)),
+            "f1": float(f1_score(phi_test_y, blend_pred_phi, zero_division=0)),
+            "roc_auc": float(roc_auc_score(phi_test_y, blend_prob_phi)),
+        }
+        blend_name = f"Hybrid ({best_name} + Char-NGram)"
+        results[blend_name] = blend_metrics_all
+        phi_results[blend_name] = blend_metrics_phi
+        print(f"{blend_name} (multi-source): {blend_metrics_all}")
+        print(f"{blend_name} (PhiUSIIL):     {blend_metrics_phi}")
+        selected_label = blend_name
+        best_predictions = blend_pred_all
+    else:
+        selected_label = best_name
+        best_predictions = best_model.predict(X_test_all)
+
     MODEL_DIR.mkdir(exist_ok=True)
     REPORT_DIR.mkdir(exist_ok=True)
     if hasattr(best_model, "n_jobs"):
@@ -306,8 +372,11 @@ def main():
     joblib.dump(
         {
             "model": best_model,
-            "feature_columns": FEATURE_COLUMNS,
-            "model_name": best_name,
+            "feature_columns": full_feature_columns,
+            "text_vectorizer": text_vectorizer,
+            "text_clf": text_clf,
+            "text_weight": text_weight,
+            "model_name": selected_label,
             "positive_label": "phishing",
             "negative_label": "legitimate",
             "openphish_urls": openphish_set,
@@ -319,7 +388,6 @@ def main():
         compress=3,
     )
 
-    best_predictions = best_model.predict(X_test_all)
     report = {
         "datasets": {
             "uci_phiusiil_rows": int(len(clean)),
@@ -328,11 +396,11 @@ def main():
             "tranco_trusted_domains_indexed": int(len(trusted_domains)),
             "augmented_legitimate_train_rows": int(len(phi_augmented_legitimate)),
         },
-        "url_only_features": FEATURE_COLUMNS,
-        "feature_count": len(FEATURE_COLUMNS),
+        "url_only_features": full_feature_columns,
+        "feature_count": len(full_feature_columns),
         "positive_class": "phishing",
         "negative_class": "legitimate",
-        "selected_model": best_name,
+        "selected_model": selected_label,
         "model_comparison_multi_source": results,
         "model_comparison_phiusiil": phi_results,
         "classification_report": classification_report(
@@ -349,13 +417,13 @@ def main():
         test_y_all, best_predictions, display_labels=["Legitimate", "Phishing"],
         cmap="Blues", ax=ax, colorbar=False,
     )
-    ax.set_title(f"Confusion Matrix — {best_name}")
+    ax.set_title(f"Confusion Matrix — {selected_label}")
     fig.tight_layout()
     fig.savefig(REPORT_DIR / "confusion_matrix.png", dpi=160)
     plt.close(fig)
 
     print("\nTraining complete.")
-    print(f"Selected model: {best_name}")
+    print(f"Selected model: {selected_label}")
     print(f"Threat intel indexed: {len(threat_domains):,} phishing domains, {len(trusted_domains):,} trusted domains")
     print(f"Model saved: {MODEL_DIR / 'phishing_model.joblib'}")
     print(f"Metrics saved: {REPORT_DIR / 'metrics.json'}")

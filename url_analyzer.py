@@ -14,6 +14,7 @@ from feature_extractor import (
     SUSPICIOUS_TLDS,
     SUSPICIOUS_WORDS,
     ZERO_WIDTH_CHARS,
+    canonical_url_text,
     extract_url_features,
     find_brand_impersonation,
     fold_visual_lookalikes,
@@ -21,6 +22,7 @@ from feature_extractor import (
     safe_urlsplit,
     transform_urls,
 )
+from live_inspector import run_live_checks
 
 DANGEROUS_SCHEMES = {"javascript", "data", "vbscript", "file"}
 VALID_HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
@@ -289,8 +291,8 @@ def _collect_threat_signals(
     return findings, threat_feed_hit, trusted_hit
 
 
-def analyze_url(raw_url: str, bundle: dict | None) -> dict:
-    """Run complete syntax diagnostics, threat intel, and ML classification on a URL."""
+def analyze_url(raw_url: str, bundle: dict | None, live_check: bool = False) -> dict:
+    """Run complete syntax diagnostics, threat intel, ML classification, and optional DNS/SSL checks."""
     info = safe_urlsplit(raw_url)
     syntax_findings, fatal_syntax_error = _check_syntax_and_errors(raw_url, info)
 
@@ -333,8 +335,30 @@ def analyze_url(raw_url: str, bundle: dict | None) -> dict:
     ml_pred = int(model.predict(feature_df)[0])
     phish_prob = float(model.predict_proba(feature_df)[0][1]) if hasattr(model, "predict_proba") else float(ml_pred)
 
+    if "text_vectorizer" in bundle and "text_clf" in bundle:
+        text_vec = bundle["text_vectorizer"].transform([canonical_url_text(info["original"])])
+        char_prob = float(bundle["text_clf"].predict_proba(text_vec)[0][1])
+        text_weight = float(bundle.get("text_weight", 0.25))
+        phish_prob = (1.0 - text_weight) * phish_prob + text_weight * char_prob
+
     threat_findings, threat_feed_hit, _ = _collect_threat_signals(info, features, bundle)
     all_findings = syntax_findings + threat_findings
+
+    if live_check:
+        live_raw, redirected_url = run_live_checks(info["normalized"])
+        for item in live_raw:
+            all_findings.append(LinkFinding(item["severity"], item["category"], item["message"]))
+        if redirected_url:
+            dest_result = analyze_url(redirected_url, bundle, live_check=False)
+            if dest_result["is_phishing"]:
+                all_findings.append(
+                    LinkFinding(
+                        "high",
+                        "Redirects to Risky Destination",
+                        f"Following the redirect leads to '{dest_result['parsed']['host']}', which triggered: {dest_result['label']}.",
+                    )
+                )
+                phish_prob = max(phish_prob, dest_result["risk_score"] / 100.0)
 
     has_critical = any(f.severity == "critical" for f in all_findings)
     has_high = any(f.severity == "high" for f in all_findings)
